@@ -38,6 +38,7 @@ try{
  assert.equal(await page.evaluate(()=>window.__messages.filter(m=>m.command==='interfaceZoom').at(-1).scale),1);
  const viewport=page.viewportSize();
  await page.setViewportSize({width:440,height:310});
+ await page.locator('.toolbar.toolbar-compact').waitFor();
  const focusButton=await page.locator('#focus-toggle').boundingBox();
  assert.ok(focusButton.x+focusButton.width<=440,'toolbar controls fit the logical viewport at 200% zoom');
  await page.setViewportSize(viewport);
