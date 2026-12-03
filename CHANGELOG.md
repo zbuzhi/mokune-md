@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 — unnotarized preview
+
+修复了一些问题，优化了一些功能
+
 ## 0.1.0 — unnotarized preview
 
 First public source version of Mokune MD. Previous 0.17.x labels were internal development iterations.

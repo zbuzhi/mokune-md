@@ -61,8 +61,9 @@ extension AppDelegate {
                 }
             }
             if !patched.isEmpty{send(["type":"linkMaintenance","source":plan.sourcePath,"destination":plan.targetPath,"tabs":patched])}
-            pendingWorkspaceMove=nil;pendingWorkspaceMoveID=nil;persistRecoveries();publishTabs();publishWorkspace(invalidate:true)
+            pendingWorkspaceMove=nil;pendingWorkspaceMoveID=nil;persistRecoveries();publishTabs()
             send(["type":"workspaceMutationResult","id":id,"operation":plan.operation,"oldPath":plan.sourcePath,"path":plan.targetPath,"parent":(plan.targetPath as NSString).deletingLastPathComponent,"message":"已移动，并维护 \(updates.count) 份文稿的相对链接"])
+            publishWorkspace(invalidate:true)
         }catch MovePlanError.rollback{finishWorkspaceMove(id,error:"移动未完整完成，部分文件发生外部变化，无法安全回退。编辑与历史副本已保留，请检查文件树。 ");publishWorkspace(invalidate:true)}
         catch{finishWorkspaceMove(id,error:"文件或编辑在检查后发生变化，未覆盖你的内容；请重试移动。")}
     }

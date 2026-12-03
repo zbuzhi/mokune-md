@@ -13,12 +13,26 @@ for _ in {1..40}; do
   sleep 0.2
 done
 [[ "$READY" == 1 ]] || { echo 'Local test server failed to start.' >&2; exit 1; }
-for TEST in browser-smoke markdown-coverage scientific extensions export callouts scientific-cache table-range tabs selection-transitions; do
+for TEST in browser-smoke markdown-coverage scientific extensions export callouts scientific-cache table-range tabs text-selection selection-transitions workspace workspace-search library-search workspace-replacement interface-polish command-discovery writing-preferences spelling-ui export-panel; do
   if [[ "$TEST" == browser-smoke ]]; then node tests/browser-smoke.mjs; else node "tests/$TEST-browser.mjs"; fi
 done
 node tests/highlight-lifecycle-browser.mjs
 if [[ "$(uname -s)" == Darwin ]]; then
   bash scripts/test-native.sh
+  bash scripts/test-closed-tabs.sh
+  bash scripts/test-iterations-native.sh
+  bash scripts/test-library-search.sh
+  bash scripts/test-workspace-watcher.sh
+  bash scripts/test-library-search-app.sh
+  bash scripts/test-workspace-replacement.sh
+  bash scripts/test-search-app.sh
+  bash scripts/test-tab-operations.sh
+  bash scripts/test-interface-app.sh
+  bash scripts/test-keybindings-native.sh
+  bash scripts/test-spelling-native.sh
+  bash scripts/test-export-panel-app.sh
+  bash scripts/test-writing-preferences-app.sh
+  bash scripts/test-command-discovery-app.sh
   bash scripts/test-webkit-interaction.sh
   bash scripts/test-markdown-pdf.sh
 fi

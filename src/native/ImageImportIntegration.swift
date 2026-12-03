@@ -18,11 +18,32 @@ extension AppDelegate{
         func fail(_ message:String){send(["type":"imageImported","id":id,"error":message])}
         guard ready,!inputComposing,(!editorPanelOpen || body["purpose"] as? String=="replace"),!modalBusy,pendingAction==nil,let document=fileURL else{fail("请先保存文稿，再导入本地图片。");return}
         defer{drainDeferredOpens()}
-        let token=images.token,panel=NSOpenPanel();panel.title="导入图片到文稿 assets";panel.allowedContentTypes=ImageImport.extensions.compactMap{UTType(filenameExtension:$0)};panel.allowsMultipleSelection=false
+        let relink=body["purpose"] as? String=="relink"
+        let token=images.token,panel=NSOpenPanel();panel.title=relink ? "选择替代图片":"导入图片到文稿 assets";panel.allowedContentTypes=ImageImport.extensions.compactMap{UTType(filenameExtension:$0)};panel.allowsMultipleSelection=false
         modalBusy=true;let response=panel.runModal();modalBusy=false
         guard response == .OK,let source=panel.url else{send(["type":"imageImported","id":id,"cancelled":true]);return}
         guard fileURL==document,images.token==token else{fail("当前文稿已切换，未导入图片。");return}
-        do{let result=try ImageImport.copy(source,beside:document);send(["type":"imageImported","id":id,"reference":result.reference,"name":result.name])}
+        do{
+            let result=try relink ? ImageImport.relink(source,beside:document,scope:images.scope(for:document.deletingLastPathComponent())):ImageImport.copy(source,beside:document)
+            send(["type":"imageImported","id":id,"reference":result.reference,"name":result.name])
+        }
         catch ImageImportError.tooLarge{fail("图片需不超过 20 MB。")}catch ImageImportError.unsafeAssets{fail("assets 需要是当前文稿目录中的普通文件夹。")}catch{fail("图片导入未完成：\(error.localizedDescription)")}
+    }
+    func inspectLocalImage(_ body:[String:Any]){
+        guard let id=body["id"] as? String else{return}
+        var issue="unreadable"
+        if ready,let reference=body["reference"] as? String {
+            let root:URL?
+            if let scanID=body["scanID"] as? String {
+                root=pendingResources?.id==scanID ? pendingResources?.inventory.root:nil
+            }else{root=fileURL?.deletingLastPathComponent()}
+            if let root {
+                switch LocalImageResolver.lookup(reference,root:root,allowedRoot:images.scope(for:root)){
+                case .success:issue="decode"
+                case .failure(let reason):issue=reason.rawValue
+                }
+            }
+        }
+        send(["type":"resourceResult","id":id,"issue":issue])
     }
 }

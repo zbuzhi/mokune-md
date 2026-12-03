@@ -10,7 +10,7 @@ const key=(el,name)=>el.dispatchEvent(new KeyboardEvent('keydown',{key:name,code
 await load();const table=q('.md-table-preview'),cell=table.querySelector('tbody td');
 const rects=()=>all('.md-table-preview tr,.md-table-preview th,.md-table-preview td').map(el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height];});
 cell.scrollIntoView({block:'center'});await wait(60);const before=rects();cell.click();const input=q('.table-cell-input');check(input,'Direct table input');const after=rects();check(before.every((r,i)=>r.every((v,j)=>Math.abs(v-after[i][j])<.6)),'Stable table geometry');
-input.focus();input.select();document.execCommand('insertText',false,'中文表格验收');key(input,'Enter');await wait(100);check(snap().raw.includes('中文表格验收'),'Chinese text committed in table');action('undo');check(snap().raw===raw,'Table undo bytes');checks.push('native WebKit table geometry, Chinese text insertion and one-step lossless undo');
+input.focus();input.select();document.execCommand('insertText',false,'中文表格验收');key(input,'Enter');await wait(100);check(snap().raw.includes('中文表格验收'),'Chinese text committed in table');action('undo');check(snap().raw===raw,'Table undo bytes: '+JSON.stringify({diagnostics:window.mokune.diagnostics(),cell:snap().raw.split('\n').filter(line=>line.includes('来源')||line.includes('验收'))}));checks.push('native WebKit table geometry, Chinese text insertion and one-step lossless undo');
 await load();let link=all('.md-editable-link').find(el=>el.textContent==='伊莎贝尔');link.scrollIntoView({block:'center'});await wait(70);const walker=document.createTreeWalker(link,NodeFilter.SHOW_TEXT);let textNode;while((textNode=walker.nextNode())&&textNode.length<3){}check(textNode,'Editable link text node');let range=document.createRange();range.setStart(textNode,2);range.setEnd(textNode,3);let b=range.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2;
 link.dispatchEvent(new PointerEvent('pointerdown',{button:0,buttons:1,pointerId:1,clientX:x,clientY:y,bubbles:true,cancelable:true}));link.dispatchEvent(new MouseEvent('mousedown',{view:window,detail:1,button:0,buttons:1,clientX:x,clientY:y,bubbles:true,cancelable:true}));window.dispatchEvent(new PointerEvent('pointerup',{pointerId:1,bubbles:true}));document.dispatchEvent(new MouseEvent('mouseup',{view:window,detail:1,button:0,buttons:0,clientX:x,clientY:y,bubbles:true,cancelable:true}));for(let i=0;i<100&&!q('.cm-content').textContent.includes('https://example.com/author');i++)await wait(20);check(q('.cm-content').textContent.includes('https://example.com/author'),'Link source opens in place: '+JSON.stringify(snap().selection));check(!snap().sourceMode,'Editor remains live');document.execCommand('insertText',false,'新');await wait(50);check(/伊莎新贝尔|伊莎贝新尔/.test(snap().raw),'Link insert position');action('undo');check(snap().raw===raw,'Link undo bytes');checks.push('native WebKit link click maps label offset to editable Markdown and lossless undo');
 await load();link=all('.md-editable-link').find(el=>el.textContent==='伊莎贝尔');link.scrollIntoView({block:'center'});await wait(60);b=link.getBoundingClientRect();x=b.x+10;y=b.y+b.height/2;
@@ -26,6 +26,32 @@ const point=(text,offset)=>{const walker=document.createTreeWalker(q('.cm-conten
 const nativeClick=async(text,offset)=>{const line=all('.cm-line').find(el=>el.textContent.includes(text));line.scrollIntoView({block:'center'});await wait(30);const p=point(text,offset),target=document.elementFromPoint(p.x,p.y),init={bubbles:true,cancelable:true,view:window,button:0,buttons:1,detail:1,clientX:p.x,clientY:p.y};const proceed=target.dispatchEvent(new PointerEvent('pointerdown',{...init,pointerId:9}));if(proceed)target.dispatchEvent(new MouseEvent('mousedown',init));window.dispatchEvent(new PointerEvent('pointerup',{...init,buttons:0,pointerId:9}));document.dispatchEvent(new MouseEvent('mouseup',{...init,buttons:0}));await wait(40);const expected=snap().text.indexOf(text)+offset;check(Math.abs(snap().selection.ranges[0].head-expected)<=1,'Repeated click '+text+': '+snap().selection.ranges[0].head+' vs '+expected);};
 for(let i=0;i<4;i++){await nativeClick('第一行正文',4);await nativeClick('伊莎贝尔',2);await nativeClick('第四行需要准确定位光标',5);await nativeClick('共同制定',2);}
 check(snap().raw===raw,'Repeated clicks preserve source');checks.push('native WebKit full mouse event ordering: 16 repeated paragraph/link placements');
+const selectionRaw='\ufeff# Select\r\n\r\nBefore **wording** after\n\n我在北京大学读书。\r\n技术 api-key_name [api-end_point](https://example.com)\r\n';
+for(const source of [false,true]){
+ window.mokune.receive({type:'load',raw:selectionRaw,name:'Selection.md',hasPath:true});
+ if(snap().sourceMode!==source)action('source');
+ await wait(100);
+ for(const [word,offset] of [['wording',2],['北京',1],['api-key_name',4],['api-end_point',4]]){
+  const p=point(word,offset),clickTarget=document.elementFromPoint(p.x,p.y);
+  for(const detail of [1,2]){
+   const options={view:window,detail,button:0,buttons:1,bubbles:true,cancelable:true,clientX:p.x,clientY:p.y};
+   clickTarget.dispatchEvent(new PointerEvent('pointerdown',{...options,pointerId:21}));
+   document.elementFromPoint(p.x,p.y).dispatchEvent(new MouseEvent('mousedown',options));
+   window.dispatchEvent(new PointerEvent('pointerup',{...options,buttons:0,pointerId:21}));
+   document.dispatchEvent(new MouseEvent('mouseup',{...options,buttons:0}));
+  }
+  await wait(60);
+  const {text,selection}=snap(),{anchor,head}=selection.ranges[selection.main];
+  check(text.slice(Math.min(anchor,head),Math.max(anchor,head))===word,'WebKit double-click selects '+word);
+  const selectionMarker='.mokune-selection-layer .cm-selectionBackground';
+  for(let i=0;i<40&&!q(selectionMarker)?.getBoundingClientRect().width;i++)await wait(25);
+  const marker=q(selectionMarker);
+  check(marker?.getBoundingClientRect().width>0&&Number(getComputedStyle(marker.parentElement).zIndex)>0,'WebKit selection is visible above editor backgrounds');
+ }
+ check(snap().raw===selectionRaw,'WebKit word selection preserves source');
+}
+action('source');
+checks.push('WebKit double-click event sequence selects English and Chinese words in live and source modes');
 await load();all('.cm-line').find(el=>el.textContent.includes('共同制定')).scrollIntoView({block:'center'});await wait(60);const startPoint=point('伊莎贝尔',1),endPoint=point('第四行需要准确定位光标',5),target=document.elementFromPoint(startPoint.x,startPoint.y),mouseInit={view:window,detail:1,button:0,buttons:1,bubbles:true,cancelable:true,clientX:startPoint.x,clientY:startPoint.y};target.dispatchEvent(new PointerEvent('pointerdown',{...mouseInit,pointerId:18}));target.dispatchEvent(new MouseEvent('mousedown',mouseInit));document.dispatchEvent(new MouseEvent('mousemove',{...mouseInit,clientX:endPoint.x,clientY:endPoint.y}));window.dispatchEvent(new PointerEvent('pointerup',{...mouseInit,pointerId:18,buttons:0,clientX:endPoint.x,clientY:endPoint.y}));document.dispatchEvent(new MouseEvent('mouseup',{...mouseInit,buttons:0,clientX:endPoint.x,clientY:endPoint.y}));await wait(60);check(Math.abs(snap().selection.ranges[0].anchor-(snap().text.indexOf('伊莎贝尔')+1))<=1,'Cross-paragraph anchor');check(Math.abs(snap().selection.ranges[0].head-(snap().text.indexOf('第四行需要准确定位光标')+5))<=1,'Cross-paragraph head');await nativeClick('第四行需要准确定位光标',8);const insertion=snap().selection.ranges[0].head,prior=snap().text;document.execCommand('insertText',false,'中文');await wait(40);check(snap().text===prior.slice(0,insertion)+'中文'+prior.slice(insertion),'Exact insertion after drag');action('undo');check(snap().raw===raw,'Cross-paragraph insertion undo');checks.push('native WebKit link-to-next-paragraph drag, exact Chinese insertion and undo');
 
 await load();for(const direction of ['n','ne','e','se','s','sw','w','nw']){const h=q('.resize-'+direction);h.setPointerCapture=()=>{};h.releasePointerCapture=()=>{};h.hasPointerCapture=()=>false;const box=h.getBoundingClientRect(),px=box.x+box.width/2,py=box.y+box.height/2,dx=direction.includes('e')?-30:direction.includes('w')?30:0,dy=direction.includes('s')?-15:direction.includes('n')?15:0;const init={bubbles:true,cancelable:true,button:0,buttons:1,pointerId:11};h.dispatchEvent(new PointerEvent('pointerdown',{...init,clientX:px,clientY:py}));h.dispatchEvent(new PointerEvent('pointermove',{...init,clientX:px+dx,clientY:py+dy}));h.dispatchEvent(new PointerEvent('pointerup',{...init,buttons:0,clientX:px+dx,clientY:py+dy}));check(/height=\d+px/.test(snap().raw),'Resize '+direction);action('undo');check(snap().raw===raw,'Resize '+direction+' undo');}checks.push('native WebKit all four image edges and four corners, each with exact undo');
@@ -49,6 +75,15 @@ const syntax='# 解析检查\n\n**粗体 `inline`**\n\n- 列表\n\n```java\npubl
 window.mokune.receive({type:'load',raw:syntax,name:'解析检查.md',hasPath:true});
 for(let i=0;i<200&&!q('.md-code .tok-keyword');i++)await wait(25);
 check(q('.md-strong .md-inline-code')?.textContent==='inline','Native nested code style');check(q('.md-list-bullet'),'Native list bullet');check(q('.md-code .tok-keyword'),'Native Java highlighting');check(snap().raw===syntax,'Native syntax preserves source');checks.push('native WebKit nested inline formatting, list paint and language syntax highlighting');
+const languageButton=q('.code-language-bar button');
+languageButton.click();await wait(70);
+const languagePanel=q('#utility-panel'), languageInput=q('#utility-input');
+const anchorRect=languageButton.getBoundingClientRect(),panelRect=languagePanel.getBoundingClientRect();
+check(languagePanel.open&&languagePanel.hasAttribute('data-anchored'),'WebKit opens inline language dropdown');
+check(Math.min(Math.abs(panelRect.top-anchorRect.bottom),Math.abs(anchorRect.top-panelRect.bottom))<=6,'WebKit dropdown is attached to its code block');
+key(languageInput,'Escape');check(!languagePanel.open,'WebKit Escape closes language dropdown');
+check(snap().raw===syntax,'Opening and closing language list keeps Markdown intact');
+checks.push('native WebKit code-language dropdown opens at the trigger and restores focus on Escape');
 const tableRaw='\ufeff# 原生表格\r\n\r\n| A | B |\r\n| --- | --- |\n| 原文 | 保留 |\r\n';window.mokune.receive({type:'load',raw:tableRaw,name:'批量表格.md',hasPath:true});await wait(120);
 document.querySelectorAll('.md-table-preview tbody td')[1].click();const field=q('.table-cell-input');check(field,'Native table input opens');const paste=new Event('paste',{bubbles:true,cancelable:true});Object.defineProperty(paste,'clipboardData',{value:{types:['text/plain'],getData:type=>type==='text/plain'?'甲\t乙\r\n丙\t丁':''}});field.dispatchEvent(paste);check(snap().raw.includes('| 原文 | 甲 | 乙 |'),'Native matrix paste');check(q('.md-table-preview tbody tr:nth-child(2)'),'Native matrix render');action('undo');check(snap().raw===tableRaw,'Native matrix exact undo');checks.push('native WebKit spreadsheet matrix paste, automatic expansion and byte-exact undo');
 const alertRaw='\ufeff# 原生提示块\r\n\r\n> [!NOTE]\r\n> 中文 `code`\r\n\r\n> [!WARNING]\n> 保留未保存内容。\r\n';
@@ -71,6 +106,28 @@ window.mokune.receive({type:'load',raw:metadataScience,name:'元数据科学.md'
 for(let i=0;i<120&&(!q('[data-kind="mermaid"] svg')||!q('.md-math-inline.preview-ready'));i++)await wait(25);
 check(q('[data-kind="mermaid"] svg'),'Native fenced diagram after metadata');check(document.querySelectorAll('.md-math-inline').length===1,'Native metadata/code are not formulas');check(snap().raw===metadataScience,'Native scientific model raw source');
 window.mokune.receive({type:'load',raw:'# 另一份\n\n```text\n$literal$\n```',name:'另一份.md',hasPath:true});await wait(80);check(!q('[data-kind="math"],[data-kind="mermaid"]'),'Native cached models isolated across documents');checks.push('native scientific model cache retains metadata exclusions and never reuses another document spans');
+const foldedRaw='起始\r\n\r\n```js\r\nconst foldedToken = 1;\n```\r\n末行';
+window.mokune.receive({type:'load',raw:foldedRaw,name:'折叠代码.md',hasPath:true});
+if(!snap().sourceMode)action('source');
+const location=(line,column=1)=>window.mokune.receive({type:'action',action:'navigateLine',line,column});
+const press=(key,modifiers={})=>q('.cm-content').dispatchEvent(new KeyboardEvent('keydown',
+ {key,code:key,bubbles:true,cancelable:true,...modifiers}));
+location(3);
+press('[',{metaKey:true,altKey:true});
+for(let i=0;i<60&&!q('.cm-foldPlaceholder');i++)await wait(20);
+check(q('.cm-foldPlaceholder'),'Native folded code placeholder');
+location(1);
+press('ArrowDown',{metaKey:true,shiftKey:true});
+await wait(120);
+const foldClipboard=new DataTransfer();
+q('.cm-content').dispatchEvent(new ClipboardEvent('copy',{clipboardData:foldClipboard,bubbles:true,cancelable:true}));
+check(foldClipboard.getData('text/plain')===foldedRaw.replace(/\r\n/g,'\n'),'Native copy includes folded Markdown code');
+check(q('#word-count').textContent.includes('折叠内容'),'Native selection describes folded content');
+location(3);
+press(']',{metaKey:true,altKey:true});
+for(let i=0;i<60&&q('.cm-foldPlaceholder');i++)await wait(20);
+check(!q('.cm-foldPlaceholder')&&snap().raw===foldedRaw,'Native unfold leaves source bytes untouched');
+checks.push('native keyboard folding, raw content selection, status and unfolding');
 return {engine:navigator.userAgent,checks,physicalIME:false,physicalPointer:false};
 
 }catch(error){throw new Error("After "+checks.length+" checks: "+error.message+"; "+error.stack);}

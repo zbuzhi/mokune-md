@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 extension AppDelegate {
     var versionStore:VersionStore{VersionStore(root:recoveryURL.deletingLastPathComponent().appendingPathComponent("versions"))}
     @objc func showVersions(){if ready && !composing{action("versions")}}
@@ -24,6 +25,49 @@ extension AppDelegate {
             let authorization=UUID().uuidString;document.mergeAuthorization=(authorization,snapshot.disk)
             send(["type":"documentData","id":id,"mergeToken":authorization])
         }catch{send(["type":"documentData","id":id,"error":"磁盘或当前文稿已变化，未应用合并。请重新比较；当前编辑保持原样。"])}
+    }
+    func copyBeforeVersionRestore(_ body:[String:Any]) {
+        guard let id=body["id"] as? String else{return}
+        func reply(_ detail:[String:Any]){
+            send(detail.merging(["type":"documentData","id":id]){first,_ in first})
+        }
+        let owner=document
+        guard ready,editorPanelOpen,!inputComposing,!modalBusy,pendingAction==nil,
+              let original=owner.url,body["tabID"] as? String==owner.id,
+              let revision=body["revision"] as? Int,let raw=body["raw"] as? String,
+              let token=body["token"] as? String else{
+            reply(["error":"当前文稿无法保存副本，请重新选择版本。"]);return
+        }
+        func sameDraft()->Bool {
+            document===owner && owner.revision==revision && owner.url==original &&
+            images.token==token && owner.raw?.utf8.elementsEqual(raw.utf8)==true && !inputComposing && editorPanelOpen
+        }
+        guard sameDraft() else{reply(["error":"当前文稿已变化，请重新选择版本。"]);return}
+        modalBusy=true
+        let selected=pickVersionCopyDestination(original)
+        modalBusy=false
+        guard let selected else{reply(["cancelled":true]);return}
+        guard sameDraft() else{reply(["error":"当前文稿已变化，请重新选择版本。"]);return}
+        let target=selected.standardizedFileURL.resolvingSymlinksInPath()
+        guard !documents.contains(where:{$0.url?.standardizedFileURL.resolvingSymlinksInPath()==target}) else{
+            reply(["error":"请选择其他位置，副本不能覆盖已打开的文稿。"]);return
+        }
+        do{
+            try FileStore.atomicWrite(Data(raw.utf8),to:target,baseline:nil)
+            reply([:])
+        }catch{
+            reply(["error":"副本保存失败，当前编辑仍保留。\(error.localizedDescription)"])
+        }
+    }
+    private func pickVersionCopyDestination(_ original:URL)->URL? {
+        let panel=NSSavePanel()
+        panel.title="保留恢复前的当前稿"
+        panel.message="保存独立的 Markdown 副本后，才会将历史版本恢复到编辑器。"
+        panel.directoryURL=original.deletingLastPathComponent()
+        panel.nameFieldStringValue=original.deletingPathExtension().lastPathComponent+"（恢复前副本）.md"
+        panel.allowedContentTypes=[UTType(filenameExtension:"md") ?? .plainText]
+        panel.canCreateDirectories=true
+        return panel.runModal() == .OK ? panel.url : nil
     }
     func versionRequest(_ body:[String:Any]) {
         guard let id=body["id"] as? String else{return}

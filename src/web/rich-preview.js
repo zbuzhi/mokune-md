@@ -5,7 +5,7 @@ import {syntaxTree} from '@codemirror/language';
 import {compositionState,setComposing,isComposing} from './composition.js';
 import {documentExtensions,extensionRanges} from './extended-markdown.mjs';
 import {safeHTML,safeInlineHTML} from './html-preview.js';
-import {previewAssets,setImageBase,allowRemote} from './block-preview.js';
+import {previewAssets,setImageBase,allowRemote,showImageFailure} from './block-preview.js';
 import {imageLocation} from './preview-model.mjs';
 const pointerLockEffect=StateEffect.define();
 const pointerLock=StateField.define({create:()=>false,update(value,tr){for(const effect of tr.effects)if(effect.is(pointerLockEffect))value=effect.value;return value;}});
@@ -23,7 +23,7 @@ class RichWidget extends WidgetType{
   for(const a of root.querySelectorAll('a'))a.onclick=event=>{event.preventDefault();event.stopPropagation();if(isComposing(view))return;if(event.altKey)tools.edit?.(this.from);else tools.link?.(a.getAttribute('href'));};
   for(const image of root.querySelectorAll('img')){
    const {imageBase,permissions}=previewAssets(view.state),location=imageLocation(image.dataset.htmlSrc||image.getAttribute('src')||'',imageBase);delete image.dataset.htmlSrc;
-   if(location.kind==='local'||location.kind==='remote'&&permissions.includes(location.url)){image.referrerPolicy='no-referrer';image.src=location.url;image.onload=()=>view.requestMeasure();}
+   if(location.kind==='local'||location.kind==='remote'&&permissions.includes(location.url)){image.referrerPolicy='no-referrer';image.addEventListener('error',()=>showImageFailure(view,image,location),{once:true});image.onload=()=>view.requestMeasure();image.src=location.url;}
    else if(location.kind==='remote'){const button=document.createElement('button');button.textContent='加载远程图片';button.onclick=()=>view.dispatch({effects:allowRemote.of(location.url)});image.replaceWith(button);}else image.remove();
   }
   if(this.kind!=='link'){const edit=document.createElement('button');edit.className='rich-source-button';edit.textContent='HTML 源码';edit.onclick=()=>{if(!isComposing(view))tools.edit?.(this.from);};root.append(edit);}
@@ -80,18 +80,60 @@ const richDecorations=StateField.define({create:build,update(value,tr){if(tr.sta
 // the next line. Widget/control clicks keep their own handlers.
 function textAtPoint(view,event){
  const doc=view.contentDOM.ownerDocument,hit=doc.elementFromPoint(event.clientX,event.clientY),line=hit?.closest('.cm-line');
- if(!line||!view.contentDOM.contains(line)||hit.closest('button,input,textarea,[contenteditable="false"]'))return null;
+ const nonEditable=hit?.closest('[contenteditable="false"]');
+ if(!line||!view.contentDOM.contains(line)||hit.closest('button,input,textarea')||nonEditable&&nonEditable!==view.contentDOM)return null;
  const point=doc.caretPositionFromPoint?.(event.clientX,event.clientY),range=point?null:doc.caretRangeFromPoint?.(event.clientX,event.clientY),node=point?.offsetNode||range?.startContainer,offset=point?.offset??range?.startOffset;
  if(!node||!view.contentDOM.contains(node)||(node.nodeType===3?node.parentElement:node).closest?.('.cm-line')!==line)return null;
  try{return view.posAtDOM(node,offset);}catch{return null;}
 }
-const visibleTextSelection=EditorView.mouseSelectionStyle.of((view,event)=>{
- if(event.button!==0||event.detail!==1||event.altKey||isComposing(view))return null;
- let anchor=textAtPoint(view,event),initial=view.state.selection;if(anchor==null)return null;
+const chineseWords = typeof Intl.Segmenter === 'function'
+ ? new Intl.Segmenter('zh', {granularity:'word'}) : null;
+const han = /\p{Script=Han}/u;
+
+function wordAtPoint(view, pos, event) {
+ const hit = view.posAndSideAtCoords({x:event.clientX,y:event.clientY},false);
+ const at = hit?.pos === pos && hit.assoc < 0 ? pos - 1 : pos;
+ const line = view.state.doc.lineAt(pos);
+ if(chineseWords && at >= line.from && at < line.to && han.test(line.text[at-line.from])) {
+  const word = chineseWords.segment(line.text).containing(at-line.from);
+  if(word?.isWordLike)return EditorSelection.range(line.from+word.index,line.from+word.index+word.segment.length);
+ }
+ const offset=at-line.from;
+ const from=Math.max(0,offset-160),to=Math.min(line.length,offset+161);
+ const text=line.text.slice(from,to);
+ for(const match of text.matchAll(/[A-Za-z0-9]+(?:[_-]+[A-Za-z0-9]+)+/g)){
+  const start=from+match.index,end=start+match[0].length;
+  if(offset<start||offset>=end)continue;
+  // Do not join across source punctuation or return a cropped token.
+  if(start===from&&from&&/[A-Za-z0-9_-]/.test(line.text[from-1])||
+     end===to&&to<line.length&&/[A-Za-z0-9_-]/.test(line.text[to]))break;
+  return EditorSelection.range(line.from+start,line.from+end);
+ }
+ return view.state.wordAt(at);
+}
+
+export const visibleTextSelection=EditorView.mouseSelectionStyle.of((view,event)=>{
+ const wordGesture = event.detail === 2;
+ const liveClick = event.detail === 1 && view.state.field(pointerLock,false) !== undefined;
+ if(event.button!==0||(!wordGesture&&!liveClick)||event.altKey||isComposing(view))return null;
+ const anchor=textAtPoint(view,event);
+ if(anchor==null)return null;
+ const word=wordGesture?wordAtPoint(view,anchor,event):null;
+ if(wordGesture&&!word)return null;
+ let start=word||EditorSelection.cursor(anchor),initial=view.state.selection;
  const x=event.clientX,y=event.clientY;
  return {
-  get(current,extend,multiple){const head=current.clientX===x&&current.clientY===y?anchor:textAtPoint(view,current)??view.posAtCoords({x:current.clientX,y:current.clientY},false)??anchor,range=EditorSelection.range(extend?initial.main.anchor:anchor,head);return multiple?initial.addRange(range):EditorSelection.create([range]);},
-  update(update){if(update.docChanged){anchor=update.changes.mapPos(anchor);initial=initial.map(update.changes);}}
+  get(current,extend,multiple){
+   const samePoint=current.clientX===x&&current.clientY===y;
+   const head=samePoint?start.head:textAtPoint(view,current)??view.posAtCoords({x:current.clientX,y:current.clientY},false)??start.head;
+   const target=samePoint?start:wordGesture?wordAtPoint(view,head,current)||EditorSelection.cursor(head):EditorSelection.cursor(head);
+   if(extend)return initial.replaceRange(initial.main.extend(target.from,target.to));
+   const range=target.from<start.from
+    ? EditorSelection.range(Math.max(start.to,target.to),target.from)
+    : EditorSelection.range(start.from,target.to);
+   return multiple?initial.addRange(range):EditorSelection.create([range]);
+  },
+  update(update){if(update.docChanged){start=start.map(update.changes);initial=initial.map(update.changes);}}
  };
 });
 const pointerSelection=ViewPlugin.fromClass(class{
@@ -111,4 +153,4 @@ const pointerSelection=ViewPlugin.fromClass(class{
  }
  destroy(){this.alive=false;this.cleanup?.();cancelAnimationFrame(this.releaseFrame);clearTimeout(this.releaseTimer);}
 },{eventHandlers:{pointerdown(event){return this.start(event);}}});
-export const richPreview=[pointerLock,richDecorations,pointerSelection,visibleTextSelection];
+export const richPreview=[pointerLock,richDecorations,pointerSelection];

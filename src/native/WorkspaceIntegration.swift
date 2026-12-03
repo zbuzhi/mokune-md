@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 
 extension AppDelegate {
     @objc func openFolder() {
@@ -9,8 +10,13 @@ extension AppDelegate {
         action("focusEditor")
     }
     @objc func showOutline(){action("outline")}
+    func closeWorkspaceFolder(_ body:[String:Any]) {
+        guard ready,!composing,workspace != nil,body["workspaceToken"] as? String==workspaceToken else{return}
+        guard pendingWorkspaceMoveID==nil else{send(["type":"workspaceError","message":"正在移动或重命名项目，请稍后关闭文件夹。"]);return}
+        setWorkspace(nil)
+    }
     func setWorkspace(_ root:URL?) {
-        workspaceIndexCache=nil;workspace=root.map{WorkspaceDirectory(root:$0)};workspaceToken=UUID().uuidString
+        invalidateQuickOpenIndex();workspace=root.map{WorkspaceDirectory(root:$0)};workspaceToken=UUID().uuidString
         if let root=root {UserDefaults.standard.set(root.path,forKey:"Mokune.WorkspacePath")}else{UserDefaults.standard.removeObject(forKey:"Mokune.WorkspacePath")}
         watchWorkspace();publishWorkspace(invalidate:true)
     }
@@ -24,17 +30,19 @@ extension AppDelegate {
     func adoptDocumentFolderIfNeeded() {
         if workspace == nil,let url=fileURL {workspace=WorkspaceDirectory(root:url.deletingLastPathComponent());workspaceToken=UUID().uuidString;watchWorkspace()}
     }
-    func publishWorkspace(invalidate:Bool=false) {
+    func publishWorkspace(invalidate:Bool=false,invalidateSearch:Bool=true) {
+        if invalidate{workspaceTreeRevision+=1;invalidateQuickOpenIndex()}
+        if invalidate&&invalidateSearch{invalidateWorkspaceSearch()}
         guard let directory=workspace else {send(["type":"workspace","token":NSNull(),"children":[],"currentPath":NSNull()]);return}
-        let token=workspaceToken,current=fileURL.flatMap{directory.relative($0)},document=fileURL
+        let token=workspaceToken,revision=workspaceTreeRevision,current=fileURL.flatMap{directory.relative($0)},document=fileURL
         DispatchQueue.global(qos:.userInitiated).async {
             do {
                 let result=try directory.children("")
                 DispatchQueue.main.async {
-                    guard self.workspaceToken==token,self.fileURL==document else{return}
-                    self.send(["type":"workspace","token":token,"name":directory.root.lastPathComponent,"children":result.items,"truncated":result.truncated,"invalidate":invalidate,"currentPath":current.map { $0 as Any } ?? NSNull()])
+                    guard self.workspaceToken==token,self.workspaceTreeRevision==revision,self.fileURL==document else{return}
+                    self.send(["type":"workspace","token":token,"workspaceID":SHA256.hash(data:Data(directory.root.path.utf8)).map{String(format:"%02x",$0)}.joined(),"name":directory.root.lastPathComponent,"children":result.items,"truncated":result.truncated,"invalidate":invalidate,"currentPath":current.map { $0 as Any } ?? NSNull()])
                 }
-            }catch{DispatchQueue.main.async{if self.workspaceToken==token{self.send(["type":"workspaceError","message":"文件夹暂时无法读取，请重新打开文件夹。"] )}}}
+            }catch{DispatchQueue.main.async{if self.workspaceToken==token,self.workspaceTreeRevision==revision{self.send(["type":"workspaceError","message":"文件夹暂时无法读取，请重新打开文件夹。"] )}}}
         }
     }
     func readWorkspaceDirectory(_ body:[String:Any]) {
@@ -53,23 +61,30 @@ extension AppDelegate {
     }
     func openWorkspaceFile(_ body:[String:Any]) {
         guard ready,!composing,body["workspaceToken"] as? String==workspaceToken,let directory=workspace,let path=body["path"] as? String else{return}
+        let preview=body["preview"] as? Bool==true
+        if preview && (modalBusy || pendingAction != nil || !pendingTabCloses.isEmpty || allowClose){return}
         do {
             let url=try directory.resolve(path),values=try url.resourceValues(forKeys:[.isRegularFileKey])
             guard values.isRegularFile==true,WorkspaceDirectory.extensions.contains(url.pathExtension.lowercased()) else{return}
-            do{self.open(url);if self.fileURL==url,let line=body["line"] as? Int {self.send(["type":"action","action":"navigateLine","line":line])}}
+            self.open(url,preview:preview)
+            if self.fileURL==url,let line=body["line"] as? Int {self.send(["type":"action","action":"navigateLine","line":line,"column":body["column"] as? Int ?? 1,"length":body["length"] as? Int ?? 0])}
         }catch{send(["type":"workspaceError","message":"文稿无法打开，可能已被移动或没有读取权限。"])}
     }
     func watchWorkspace() {
         workspaceRefresh?.cancel();workspaceWatcher=nil
-        if let root=workspace?.root {workspaceWatcher=WorkspaceWatcher(root:root){[weak self] in self?.scheduleWorkspaceRefresh()}}
+        if let root=workspace?.root {workspaceWatcher=WorkspaceWatcher(root:root,pathsChanged:{[weak self] paths in self?.refreshWorkspaceSearch(paths);self?.scheduleWorkspaceRefresh()})}
+    }
+    func invalidateQuickOpenIndex() {
+        workspaceIndexCache=nil
+        workspaceIndexGeneration+=1
     }
     func scheduleWorkspaceRefresh() {
-        workspaceIndexCache=nil
+        invalidateQuickOpenIndex()
         workspaceRefresh?.cancel()
         let job=DispatchWorkItem{[weak self] in
             guard let self=self else{return}
             if self.composing {self.scheduleWorkspaceRefresh();return}
-            self.publishWorkspace(invalidate:true)
+            self.publishWorkspace(invalidate:true,invalidateSearch:false)
         }
         workspaceRefresh=job;DispatchQueue.main.asyncAfter(deadline:.now()+0.35,execute:job)
     }

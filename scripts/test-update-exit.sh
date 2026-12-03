@@ -17,7 +17,7 @@ for source in (root/'src/native').glob('*.swift'):
         s=s.replace('let config = WKWebViewConfiguration()','let config = WKWebViewConfiguration();config.websiteDataStore = .nonPersistent()')
         s=s.replace('Bundle.main.resourceURL',f'Optional(URL(fileURLWithPath:"{root / "dist"}"))')
         s=s.replace('NSApp.activate(ignoringOtherApps: true)','/* keep user app focus */')
-        a=s.index('            ready = true\n            restoreWorkspace()');b=s.index('        case "quitReady":',a)
+        a=s.index('            ready = true\n');b=s.index('        case "quitReady":',a)
         s=s[:a]+'            ready=true;updateHarnessReady(self)\n'+s[b:]
         s=s.replace('modalBusy=true;let response=alert.runModal();modalBusy=false','modalBusy=true;let response:NSApplication.ModalResponse = .alertSecondButtonReturn;modalBusy=false')
         s+='\n'+(root/'tests/update-exit/driver.swift').read_text()

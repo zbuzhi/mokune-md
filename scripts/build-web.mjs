@@ -1,4 +1,6 @@
 import {build} from 'esbuild';
+import {createCommandCatalog} from '../src/web/command-model.mjs';
+import {createKeybindingDefinitions,RESERVED_BINDINGS} from '../src/web/keybindings-model.mjs';
 import {mkdir,copyFile,readdir,readFile,writeFile,rm} from 'node:fs/promises';
 // Recreate generated resources so a removed font/engine cannot linger in releases.
 await rm('dist/web',{recursive:true,force:true});
@@ -35,7 +37,9 @@ await bundle('mermaid-engine',{plugins:[{name:'shared-katex',setup(build){
   build.onLoad({filter:/.*/,namespace:'mokune-sanitizer'},()=>({contents:'export default window.mokuneRenderShared.createSanitizer();',loader:'js'}));
 }}]});
 await bundle('export-engine',{loader:{'.css':'text'}});
-await Promise.all(['index.html','app.css','extensions.css','shortcuts.json'].map(name=>copyFile(`src/web/${name}`,`dist/web/${name}`)));
+await Promise.all(['index.html','app.css','extensions.css','spelling.css','shortcuts.json'].map(name=>copyFile(`src/web/${name}`,`dist/web/${name}`)));
+const definitions=createKeybindingDefinitions(createCommandCatalog(JSON.parse(await readFile('src/web/shortcuts.json','utf8'))));
+await writeFile('dist/web/keybindings.json',JSON.stringify({definitions,reservedBindings:RESERVED_BINDINGS}));
 await writeFile('.build/bundle-inputs.json',JSON.stringify(reports,null,2)+'\n');
 await import('./verify-web-bundle.mjs');
 console.log('Web editor bundled; input attribution saved to .build/bundle-inputs.json.');

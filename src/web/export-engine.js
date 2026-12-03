@@ -1,4 +1,4 @@
-import {exportLayout,exportPageCSS} from './export-layout.mjs';
+import {exportLayout,exportPageCSS,lightPrintTheme} from './export-layout.mjs';
 import {themeVariables,contentWidth} from './theme-style.mjs';
 const {createMarkdownParser,safeHTML,safeInlineHTML}=window.mokuneRenderShared;
 import {imageStyle} from './image-properties.mjs';
@@ -19,7 +19,7 @@ function uniqueSVG(fragment,prefix) {
   }
   return result;
 }
-export async function renderDocument(snapshot,{renderScientific,resolveImages,highlightCode},{notesOnly=false,preview=false}={}) {
+export async function renderDocument(snapshot,{renderScientific,resolveImages,highlightCode},{notesOnly=false,preview=false,signal,printTheme}={}) {
   const md=createMarkdownParser({html:true}),env={},allTokens=md.parse(snapshot.text,env),noteStart=allTokens.findIndex(token=>token.type==='footnote_block_open'),tokens=notesOnly?(noteStart<0?[]:allTokens.slice(noteStart)):allTokens,tasks=[],images=[],lines=snapshot.text.split('\n');
   // Match real Markdown headings by source line, so headings inside raw HTML
   // cannot consume another heading's anchor. Use exactly the editor's IDs.
@@ -68,16 +68,32 @@ export async function renderDocument(snapshot,{renderScientific,resolveImages,hi
     if(preview)image.src=location.url;else{const id=images.length;images.push({reference,url:location.url,kind:location.kind});image.removeAttribute('src');image.dataset.image=id;}
   }
   for(let index=0;index<tasks.length;index++) {
+    signal?.throwIfAborted();
     const task=tasks[index];if(task.skip)continue;
     const node=root.querySelector(`[data-render="${index}"]`);if(!node)continue;
     if(task.source.length>(task.kind==='mermaid'?20000:task.kind==='code'?1000000:8000))throw new Error('片段超过预览上限，请缩小片段后导出。');
     try {
       if(task.kind==='code')node.append(await highlightCode(task.source,task.language));
-      else {const result=await renderScientific(task.kind,task.source,task.display,snapshot.theme);node.append(task.kind==='mermaid'?uniqueSVG(result,`export-${index}-`):result.cloneNode(true));}
+      else {
+        const result=await renderScientific(task.kind,task.source,task.display,snapshot.theme);
+        if(task.kind==='mermaid'){
+          const diagram=uniqueSVG(result,`export-${index}-`);
+          if(printTheme){
+            diagram.querySelector('svg')?.classList.add('export-screen-diagram');
+            const printed=await renderScientific('mermaid',task.source,task.display,printTheme);
+            signal?.throwIfAborted();
+            const printDiagram=uniqueSVG(printed,`printed-${index}-`);
+            printDiagram.querySelector('svg')?.classList.add('export-print-diagram');node.append(printDiagram);
+          }
+          node.append(diagram);
+        }else node.append(result.cloneNode(true));
+      }
     } catch(error){throw new Error(`${task.kind==='mermaid'?'Mermaid 图表':task.kind==='code'?'代码':'公式'}无法导出：${String(error.message||error).slice(0,180)}`);}
     node.removeAttribute('data-render');
   }
+  signal?.throwIfAborted();
   const assets=await resolveImages(images,snapshot.imageBase);
+  signal?.throwIfAborted();
   for(const image of root.querySelectorAll('[data-image]')) {
     const data=assets[Number(image.dataset.image)];
     if(typeof data!=='string'||!/^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml|heic);base64,/i.test(data))throw new Error('图片无法内嵌，导出已停止。');
@@ -93,13 +109,20 @@ export async function renderDocument(snapshot,{renderScientific,resolveImages,hi
   return root;
 }
 async function build(snapshot,dependencies,options={}) {
-  const root=await renderDocument(snapshot,dependencies,options);
-  if(options.preview)return root;
-  const variables=Object.entries(themeVariables(snapshot.theme)).map(([key,value])=>`${key}:${value}`).join(';');
-  const styles=`:root{${variables};--font-size:${Number(snapshot.fontSize)||17}px;--line-width:${contentWidth(snapshot.width)};color-scheme:${snapshot.theme.dark?'dark':'light'}}\n${fontCSS}\n${css}\n${extensionCSS}\n/*${(snapshot.theme.attribution||'').replace(/\*\//g,'* /')}*/`;
-  const layout=exportLayout({exportPaper:snapshot.layout?.paper,exportOrientation:snapshot.layout?.orientation,exportMargin:snapshot.layout?.margin});
-  const title=snapshot.name.replace(/\.(md|markdown)$/i,'');
+  if(options.preview)return renderDocument(snapshot,dependencies,options);
+  const layout=exportLayout({
+    exportPaper:snapshot.layout?.paper,exportOrientation:snapshot.layout?.orientation,exportMargin:snapshot.layout?.margin,
+    exportLightPrint:snapshot.layout?.light,exportRunningMarks:snapshot.layout?.running
+  });
+  const printed=layout.light?lightPrintTheme(snapshot.theme):null;
+  const pdf=snapshot.format==='pdf';
+  const theme=pdf&&printed?printed:snapshot.theme;
+  const root=await renderDocument({...snapshot,theme},dependencies,{...options,printTheme:!pdf?printed:null});
+  const variables=Object.entries(themeVariables(theme)).map(([key,value])=>`${key}:${value}`).join(';');
+  const styles=`:root{${variables};--font-size:${Number(snapshot.fontSize)||17}px;--line-width:${contentWidth(snapshot.width)};color-scheme:${theme.dark?'dark':'light'}}\n${fontCSS}\n${css}\n${extensionCSS}\n/*${(theme.attribution||'').replace(/\*\//g,'* /')}*/`;
+  const title=snapshot.name.replace(/\.(md|markdown|txt)$/i,'');
   const csp="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action 'none'";
-  return `<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="generator" content="Mokune MD"><meta name="mokune-paper" content="${layout.paper}-${layout.orientation}"><meta name="mokune-margin" content="${layout.margin}"><title>${escape(title)}</title><style>${(styles+'\n'+exportPageCSS(layout)).replace(/<\/style/gi,'<\\/style')}</style></head><body data-theme="${escape(snapshot.theme.id)}">${root.outerHTML}</body></html>`;
+  const wrap=snapshot.softWrap===false?'off':'on';
+  return `<!doctype html>\n<html lang="zh-CN"${layout.light?' data-print-light':''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="generator" content="Mokune MD"><meta name="mokune-paper" content="${layout.paper}-${layout.orientation}"><meta name="mokune-margin" content="${layout.margin}"><meta name="mokune-light-print" content="${layout.light?'on':'off'}"><meta name="mokune-running-marks" content="${layout.running?'on':'off'}"><title>${escape(title)}</title><style>${(styles+'\n'+exportPageCSS(layout,title)).replace(/<\/style/gi,'<\\/style')}</style></head><body data-theme="${escape(snapshot.theme.id)}" data-soft-wrap="${wrap}">${root.outerHTML}</body></html>`;
 }
 window.mokuneExport={build,renderDocument};

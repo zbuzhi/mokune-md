@@ -4,3 +4,10 @@
 body{font-family:var(--body-font);line-height:var(--body-leading)}h1,h2,h3,h4,h5,h6{font-family:var(--heading-font);font-weight:var(--heading-weight);color:var(--heading)}h1{font-size:calc(var(--font-size)*var(--h1-scale));line-height:1.4}h2{font-size:calc(var(--font-size)*1.42);color:var(--heading2);border-bottom:var(--heading-rule) solid var(--border);padding-bottom:7px}h3{font-size:calc(var(--font-size)*1.18);color:var(--heading2)}blockquote{background:var(--quoteBackground);border-radius:0 5px 5px 0}pre{background:var(--codeBackground);border-width:var(--code-border);border-radius:var(--code-radius)}code{color:var(--inlineCode);background:var(--codeBackground)}pre code{color:inherit;background:none}
 .task-list-item{list-style:none}.task-marker{display:inline-flex;align-items:center;justify-content:center;width:1em;height:1em;line-height:1;border:1px solid var(--accent);border-radius:3px;font-size:.85em;vertical-align:baseline}.tok-keyword{font-weight:600}.tok-operator{color:var(--accent)}.tok-propertyName,.tok-attributeName{color:var(--string)}.tok-typeName,.tok-className,.tok-namespace{color:var(--function)}
 strong code,b code{font-weight:inherit}
+@media screen{
+ body[data-soft-wrap=off] .document :is(p,li,dd,dt,th,td,h1,h2,h3,h4,h5,h6){white-space:nowrap;overflow-wrap:normal}
+ body[data-soft-wrap=off] .document pre{white-space:pre;overflow-x:auto;overflow-wrap:normal}
+}
+
+.export-diagram>.export-print-diagram{display:none}
+@media print{.export-diagram>.export-screen-diagram{display:none}.export-diagram>.export-print-diagram{display:block}}

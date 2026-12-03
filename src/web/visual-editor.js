@@ -1,8 +1,8 @@
 import {isolateHistory} from '@codemirror/commands';
 import {restoreEditorFocus} from './editor-focus.js';
 import {cellModel,cellChange,nextCell,pictureModel,pictureChanges} from './visual-model.mjs';
-import {pasteTable} from './table-transfer.mjs';
-export function createVisualEditor({getView,isComposing,onOpenChange,onReplace,onReveal,onError=()=>{}}){
+import {planTablePaste} from './table-transfer.mjs';
+export function createVisualEditor({getView,isComposing,onOpenChange,onReplace,onReveal,onFeedback=()=>{},onError=()=>{}}){
  const dialog=document.createElement('dialog');dialog.id='visual-editor';dialog.setAttribute('aria-labelledby','visual-editor-title');dialog.setAttribute('aria-modal','true');dialog.setAttribute('role','dialog');
  dialog.innerHTML='<header><div><p class="visual-eyebrow"></p><h2 id="visual-editor-title"></h2></div><button type="button" data-cancel aria-label="取消编辑">×</button></header><div class="visual-fields"></div><p class="visual-message" role="status"></p><footer><span class="visual-hint"></span><div><button type="button" data-cancel>取消</button><button type="button" data-apply>应用</button></div></footer>';
  document.body.append(dialog);const fields=dialog.querySelector('.visual-fields'),message=dialog.querySelector('.visual-message'),applyButton=dialog.querySelector('[data-apply]');
@@ -41,13 +41,18 @@ export function createVisualEditor({getView,isComposing,onOpenChange,onReplace,o
   event.preventDefault();event.stopPropagation();if(!valid())return;
   const current=session;if(current.kind!=='cell')return;
   try{
-   const changes=pasteTable(current.owner.state.doc.toString(),current.model.tableFrom,current.model.row,current.model.column,source);
-   if(!changes)throw new Error('当前位置无法进行表格批量粘贴。');
+   const plan=planTablePaste(current.owner.state.doc.toString(),current.model.tableFrom,current.model.row,current.model.column,source);
+   if(!plan)throw new Error('当前位置无法进行表格批量粘贴。');
    // Apply before closing, like a normal cell commit: closing can flush deferred
    // link updates or document loads. Never apply stale offsets after that flush.
    const field=inlineField||fields.querySelector('[name=cell]');
    if(field.value!==current.model.value.replace(/<br\s*\/?>/gi,'\n'))throw new Error('当前单元格有未提交内容，请先按 Enter 应用，再粘贴表格。');
-   if(changes.length)current.owner.dispatch({changes,annotations:isolateHistory.of('full'),userEvent:'input.table-paste'});close();current.owner.focus();
+   if(plan.changes.length)current.owner.dispatch({changes:plan.changes,annotations:isolateHistory.of('full'),userEvent:'input.table-paste'});
+   close();current.owner.focus();
+   if(plan.addedRows||plan.addedColumns){
+    const added=[plan.addedRows&&`${plan.addedRows} 行`,plan.addedColumns&&`${plan.addedColumns} 列`].filter(Boolean).join('、');
+    onFeedback(`已粘贴并扩展 ${added} · 现为 ${plan.rowCount} 行 × ${plan.width} 列 · ⌘Z 撤销`);
+   }
   }catch(error){if(inlineField)onError(error.message);else report(error);}
  }
  function commit(direction){

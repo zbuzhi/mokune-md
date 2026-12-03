@@ -1,12 +1,13 @@
 import {markdownLanguage} from '@codemirror/lang-markdown';
 import {tableRowCells as tableCells,tableContainerPrefix} from './preview-model.mjs';
-export function tableOperation(text,position,action){
+export function tableOperation(text,position,action,targetColumn){
  let table;markdownLanguage.parser.parse(text).iterate({enter(node){if(['FencedCode','CodeBlock','HTMLBlock'].includes(node.name))return false;if(node.name==='Table'&&node.from<=position&&node.to>=position){table={from:node.from,to:node.to};return false;}}});
  if(!table)return null;
  const source=text.slice(table.from,table.to),lines=source.split('\n'),width=tableCells(lines[0]).length,prefix=tableContainerPrefix(text,table.from);
  if(lines.length>5000||width>100)throw new Error('大表格请在源码中编辑（工具支持 5,000 行、100 列以内）。');
  const offsets=[];let offset=table.from;for(const line of lines){offsets.push(offset);offset+=line.length+1;}
  const row=Math.max(0,offsets.findLastIndex(from=>from<=position)),cells=tableCells(lines[row],offsets[row]);let column=0;for(let i=0;i<Math.min(cells.length,width);i++)if(position>=cells[i].from)column=i;
+ if(Number.isInteger(targetColumn)&&targetColumn>=0&&targetColumn<width)column=targetColumn;
  if(action==='rowBefore'||action==='rowAfter'){const at=action==='rowBefore'?Math.max(2,row):Math.max(2,row+1),insert=prefix+'| '+Array(width).fill('').join(' | ')+' |';return at<lines.length?[{from:offsets[at],insert:insert+'\n'}]:[{from:table.to,insert:'\n'+insert}];}
  if(action==='deleteRow'){if(row<2)throw new Error('表头需要保留；可删除正文行。');return row===lines.length-1?[{from:offsets[row]-1,to:table.to,insert:''}]:[{from:offsets[row],to:offsets[row+1],insert:''}];}
  if(['columnBefore','columnAfter','deleteColumn'].includes(action)){

@@ -1,4 +1,5 @@
 let qaRoot=URL(fileURLWithPath:ProcessInfo.processInfo.arguments[1],isDirectory:true)
+var qaCopyDestination:URL?
 func qaCheck(_ value:Bool,_ message:String){guard value else{fputs("FAIL: \(message)\n",stderr);exit(1)};print("PASS: \(message)")}
 func qaWillClose(_ owner:AppDelegate){}
 func qaPause()async{try? await Task.sleep(nanoseconds:300_000_000)}
@@ -53,7 +54,7 @@ func sessionHarnessReady(_ owner:AppDelegate){Task{@MainActor in
   try await qaWait(owner,"!document.querySelector('#conflict-merge').open")
   let fourth=third+"保存前变化\n";try Data(fourth.utf8).write(to:a.url!)
   _ = try await qaJS(owner,"window.mokune.receive({type:'action',action:'save'})")
-  try await qaWait(owner,"document.querySelector('#save-status').textContent.includes('外部更改')")
+  try await qaWait(owner,"document.querySelector('#save-status').dataset.state==='conflict'&&document.querySelector('#notice-text').textContent.includes('磁盘上的文件已更新')")
   qaCheck((try Data(contentsOf:a.url!))==Data(fourth.utf8),"new disk change after apply is rejected again at save")
   owner.persistRecoveries();let drafts=try RecoveryArchive.decode(Data(contentsOf:owner.recoveryURL))
   qaCheck(drafts.contains(where:{$0["id"] as? String=="a" && $0["raw"] as? String==merged}),"keep-current merge is recovered even if raw equals the previous saved baseline")
@@ -73,7 +74,43 @@ func sessionHarnessReady(_ owner:AppDelegate){Task{@MainActor in
   _ = try await qaJS(owner,"window.mokune.receive({type:'action',action:'save'})")
   try await qaWait(owner,"document.querySelector('#save-status').textContent==='已保存'")
   qaCheck((try Data(contentsOf:d.url!))==Data("相同内容\n".utf8) && !d.dirty,"identical content resolves a stale native save baseline without a conflict loop")
-  try JSONSerialization.data(withJSONObject:["checks":17,"nativeSave":true,"isolatedDocuments":true],options:.prettyPrinted).write(to:URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("output/conflict-app-checks.json"))
+  let current="\u{feff}# 恢复前\r\n中文  \n末行\r"
+  let historical="# 恢复前\n中文  \r\n末行\r"
+  let v=DocumentSession(id:"version-copy")
+  let original=qaRoot.appendingPathComponent("版本文稿.md")
+  let diskBeforeRestore=Data("# 已保存的磁盘稿\n".utf8)
+  v.url=original;v.raw=current;v.baseline=diskBeforeRestore;v.dirty=true
+  try diskBeforeRestore.write(to:original)
+  try owner.versionStore.record(Data(historical.utf8),document:original)
+  owner.documents.append(v);owner.activateDocument(v);await qaPause()
+  _ = try await qaJS(owner,"window.mokune.receive({type:'action',action:'versions'})")
+  try await qaWait(owner,"!!document.querySelector('[role=option]')")
+  _ = try await qaJS(owner,"document.querySelector('[role=option]').click()")
+  try await qaWait(owner,"document.querySelector('#comparison').open")
+  qaCheck((try await qaJS(owner,"document.querySelector('#comparison-note').textContent.includes('BOM 不同')&&document.querySelectorAll('.comparison-ending').length===4") as? Bool)==true,
+          "native history preview exposes BOM and reordered mixed line endings")
+  _ = try await qaJS(owner,"document.querySelector('#comparison-copy-restore').click()")
+  try await qaWait(owner,"document.querySelector('.comparison-status').textContent.includes('已取消保存副本')")
+  qaCheck((try await qaJS(owner,"window.mokune.snapshot().raw") as? String)==current,"cancelling the copy preserves the draft and leaves the version preview open")
+  qaCopyDestination=original
+  _ = try await qaJS(owner,"document.querySelector('#comparison-copy-restore').click()")
+  try await qaWait(owner,"document.querySelector('.comparison-status').textContent.includes('副本不能覆盖')")
+  qaCheck(try Data(contentsOf:original)==diskBeforeRestore,"copy cannot overwrite the currently open original")
+  qaCopyDestination=qaRoot.appendingPathComponent("不存在的目录/副本.md")
+  _ = try await qaJS(owner,"document.querySelector('#comparison-copy-restore').click()")
+  try await qaWait(owner,"document.querySelector('.comparison-status').textContent.includes('副本保存失败')")
+  qaCheck((try await qaJS(owner,"window.mokune.snapshot().raw") as? String)==current,"write failure prevents the restore")
+  let copy=qaRoot.appendingPathComponent("恢复前副本.md")
+  qaCopyDestination=copy
+  _ = try await qaJS(owner,"document.querySelector('#comparison-copy-restore').click()")
+  try await qaWait(owner,"!document.querySelector('#comparison').open")
+  let savedCopy=try Data(contentsOf:copy),unchanged=try Data(contentsOf:original)
+  qaCheck(savedCopy==Data(current.utf8) && unchanged==diskBeforeRestore && v.url==original,
+          "an independent Markdown copy contains the exact original bytes without rebinding the editor")
+  qaCheck((try await qaJS(owner,"window.mokune.snapshot().raw") as? String)==historical,"restore applies the selected version after copying")
+  _ = try await qaJS(owner,"window.mokune.receive({type:'action',action:'undo'})")
+  qaCheck((try await qaJS(owner,"window.mokune.snapshot().raw") as? String)==current,"copy and restore leaves the editor restore undoable")
+  try JSONSerialization.data(withJSONObject:["checks":24,"nativeSave":true,"isolatedDocuments":true],options:.prettyPrinted).write(to:URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("output/conflict-app-checks.json"))
   print("Native conflict integration passed");exit(0)
  }catch{fputs("Native conflict QA: \(error)\n",stderr);exit(1)}
 }}

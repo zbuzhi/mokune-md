@@ -25,3 +25,14 @@ export function imageAttributePlugin(md){
  // Only this exact inert HTML form is allowed, useful for multi-line cells.
  md.inline.ruler.before('html_inline','mokune-line-break',(state,silent)=>{const match=state.src.slice(state.pos).match(/^<br\s*\/?>/i);if(!match)return false;if(!silent)state.push('hardbreak','br',0);state.pos+=match[0].length;return true;});
 }
+export function imageIssueMessage(issue){
+ return ({
+  missing:'图片文件不存在',
+  restricted:'没有权限读取这张图片，或图片超出当前文件夹范围',
+  unsupported:'此文件格式不支持图片预览',
+  unreadable:'无法读取图片文件',
+  oversized:'图片超过 20 MB 预览上限',
+  decode:'图片内容无法解码，文件可能已损坏或格式不受支持',
+  remote:'远程图片无法加载'
+ })[issue]||'图片无法显示，请检查文件和路径';
+}

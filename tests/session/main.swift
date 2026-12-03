@@ -19,8 +19,28 @@ check(changed[0].raw=="外部新内容" && !changed[0].dirty,"clean tab reads la
 check(changed[1].raw==second.raw && changed[1].baseline==second.baseline && changed[1].url==second.url,"dirty conflict keeps draft and original baseline")
 try FileManager.default.removeItem(at:first.url!)
 let missing=archive.restore()[0]
-check(missing.url==nil && missing.dirty && missing.raw==first.raw && missing.restoreNotice != nil,"missing file keeps detached unsaved copy")
+check(missing.url==nil && missing.dirty && missing.raw==first.raw && missing.missingSessionURL==first.url,"missing file keeps detached unsaved copy")
 second.raw="";let empty=try SessionArchive.decode(SessionArchive([second],active:"b").encode()).restore()[0]
 check(empty.raw=="" && empty.dirty,"unsaved deletion to empty survives")
 let bad=Data("{\"version\":99,\"active\":\"a\",\"tabs\":[]}".utf8)
 check((try? SessionArchive.decode(bad))==nil,"unknown archive fails safely")
+
+let earlier=SessionArchive([second],active:"b",checkpoint:40)
+let latest=SessionArchive([third],active:"c",checkpoint:41)
+check(SessionArchive.newest(earlier,latest)?.active=="c" && SessionArchive.newest(latest,earlier)?.active=="c",
+      "either complete checkpoint can be newer")
+check(SessionArchive.newest(try? SessionArchive.decode(bad),earlier)?.active=="b","invalid primary falls back to the complete recovery copy")
+let missingAgain=SessionArchive([missing],active:"a",checkpoint:42).restore()[0]
+check(missingAgain.missingSessionURL==first.url && missingAgain.baseline==first.baseline,
+      "unreadable original path and baseline survive another checkpoint")
+
+third.raw="草稿\0尾部"
+check((try? SessionArchive([third],active:third.id,checkpoint:43).encode())==nil,
+      "an unreadable checkpoint is rejected before it can replace a complete copy")
+
+let preview=DocumentSession(id:"preview")
+preview.raw="disk preview";preview.isPreview=true
+check(SessionArchive([second,preview],active:preview.id).tabs.map(\.id)==[second.id],"clean temporary preview stays out of the session")
+preview.raw="first edit";preview.dirty=true
+let kept=try SessionArchive.decode(SessionArchive([second,preview],active:preview.id).encode()).restore()
+check(!preview.isPreview && kept.last?.raw=="first edit" && kept.last?.dirty==true,"first edit makes preview and draft durable")

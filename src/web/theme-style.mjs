@@ -1,4 +1,5 @@
-export const fontStacks={modern:'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif',book:'"Iowan Old Style","Songti SC",serif',rounded:'"Avenir Next","PingFang SC",sans-serif',technical:'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif'};
+export const systemFont='system-ui,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif';
+export const fontStacks={modern:systemFont,book:'"Iowan Old Style","Songti SC",serif',rounded:'"Avenir Next","PingFang SC",sans-serif',technical:'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif'};
 export const colorKeys=['background','foreground','muted','accent','surface','border','selection','keyword','string','function','number','comment','lineNumber','activeLine','bracketBackground','bracketForeground','heading','heading2','codeBackground','quoteBackground','inlineCode'];
 export function themeVariables(theme){
  const values={};for(const key of colorKeys)if(/^#[\da-f]{6}$/i.test(theme[key]||''))values['--'+key]=theme[key];

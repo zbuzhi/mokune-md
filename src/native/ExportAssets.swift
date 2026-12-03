@@ -6,6 +6,10 @@ final class ExportAssetReader: NSObject, URLSessionTaskDelegate {
     private let lock = NSLock()
     private var finished = false
     private var timeout: DispatchWorkItem?
+    private var cancelWork:(()->Void)?
+    func cancel(){
+        lock.lock();let work=cancelWork;lock.unlock();work?()
+    }
     func read(_ images: [[String:Any]], root: URL?, allowedRoot:URL?=nil, completion: @escaping (Result<[String],Error>) -> Void) {
         guard images.count <= 100 else { completion(.failure(failure("图片超过 100 张，请拆分文稿后导出。"))); return }
         let config = URLSessionConfiguration.ephemeral
@@ -13,10 +17,11 @@ final class ExportAssetReader: NSObject, URLSessionTaskDelegate {
         config.timeoutIntervalForRequest = 20; config.timeoutIntervalForResource = 30
         session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         func finish(_ result: Result<[String],Error>) {
-            self.lock.lock();if self.finished { self.lock.unlock();return };self.finished=true;self.lock.unlock()
+            self.lock.lock();if self.finished { self.lock.unlock();return };self.finished=true;self.cancelWork=nil;self.lock.unlock()
             self.timeout?.cancel();self.timeout=nil;self.session.invalidateAndCancel();DispatchQueue.main.async { completion(result) }
         }
         let timeout=DispatchWorkItem{finish(.failure(self.failure("图片准备超时，请检查网络或图片后重试。")))};self.timeout=timeout
+        lock.lock();cancelWork={finish(.failure(CancellationError()))};lock.unlock()
         DispatchQueue.global().asyncAfter(deadline:.now()+60,execute:timeout)
         func next(_ index: Int, _ values: [String]) {
             self.lock.lock();let stopped=self.finished;self.lock.unlock();if stopped{return}

@@ -18,6 +18,13 @@ export function encodeSource(text, metadata) {
   return raw;
 }
 
+export function selectedMarkdown(state,metadata){
+ return state.selection.ranges.filter(range=>!range.empty).map(({from,to})=>{
+  let index=state.doc.lineAt(from).number-1;
+  return state.sliceDoc(from,to).replace(/\n/g,()=>metadata.eols[index++]??metadata.preferred);
+ }).join(metadata.preferred);
+}
+
 export const restoreEols = StateEffect.define();
 export function sourceExtensions(metadata) {
   const field = StateField.define({

@@ -1,16 +1,42 @@
 import {EditorView} from '@codemirror/view';
+import {foldEffect,foldedRanges,unfoldEffect} from '@codemirror/language';
 import {isComposing} from './composition.js';
-import {collectHeadings,headingAt} from './outline-model.mjs';
+import {collectHeadings,headingAt,mapBodyEdit} from './outline-model.mjs';
+import {assignHeadingAnchors} from './link-model.mjs';
 
-export function createFloatingOutline({getView,settings,persist}) {
+function sectionRange(doc,headings,index){
+  const heading=headings[index];
+  if(!heading)return null;
+  const from=doc.lineAt(heading.to).to;
+  let next=index+1;
+  while(next<headings.length&&headings[next].level>heading.level)next++;
+  const to=next===headings.length?doc.length:doc.lineAt(headings[next].from).from-1;
+  return to>from+1?{from,to}:null;
+}
+function isFolded(state,range){
+  if(!range)return false;
+  let matching=false;
+  foldedRanges(state).between(range.from,range.from,(a,b)=>{if(a===range.from&&b===range.to)matching=true;});
+  return matching;
+}
+export function revealPosition(state,position){
+  const effects=[];
+  foldedRanges(state).between(position,position,(from,to)=>{
+    if(position>from&&position<=to)effects.push(unfoldEffect.of({from,to}));
+  });
+  return effects;
+}
+
+export function createFloatingOutline({getView,settings,persist,copyText,feedback}) {
   const root=document.getElementById('floating-outline'),mini=document.getElementById('outline-mini'),panel=document.getElementById('outline-panel'),nav=document.getElementById('outline');
   const pin=document.getElementById('outline-pin'),count=document.getElementById('outline-count'),miniRows=document.getElementById('outline-mini-rows');
   let headings=[],rendered=false,active=-1,source=null,enterTimer,leaveTimer,expanded=false,attached=null,scrollHandler,keyboardFocus=false;
+  const fold=document.getElementById('outline-fold-section'),copy=document.getElementById('outline-copy-section');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   function expand(value) {
     document.getElementById('editor').dataset.outlinePinned=String(!!settings.outlinePinned);
     clearTimeout(enterTimer);clearTimeout(leaveTimer);
-    if(value)renderHeadings();
+    if(value){renderHeadings();syncSectionActions();}
     if(expanded===value)return;
     expanded=value;root.classList.toggle('expanded',value);mini.setAttribute('aria-expanded',String(value));panel.inert=!value;panel.setAttribute('aria-hidden',String(!value));
     if(value)requestAnimationFrame(()=>{const item=nav.querySelector('[aria-current="location"]');if(!item)return;const a=item.getBoundingClientRect(),b=nav.getBoundingClientRect();if(a.top<b.top)nav.scrollTop+=a.top-b.top;else if(a.bottom>b.bottom)nav.scrollTop+=a.bottom-b.bottom;});
@@ -36,12 +62,14 @@ export function createFloatingOutline({getView,settings,persist}) {
     document.getElementById('outline-mini-count').textContent=String(headings.length).padStart(2,'0');
   }
   function setActive(position) {
-    const index=headingAt(headings,position);if(index===active)return;active=index;
-    [...nav.querySelectorAll('button')].forEach((button,i)=>{if(i===active)button.setAttribute('aria-current','location');else button.removeAttribute('aria-current');});compact();
+    const index=headingAt(headings,position);if(index===active)return;
+    nav.children[active]?.removeAttribute('aria-current');
+    active=index;nav.children[active]?.setAttribute('aria-current','location');compact();if(expanded)syncSectionActions();
   }
   function locate(index) {
     const view=getView(),heading=headings[index];if(!view||!heading||isComposing(view))return;
-    view.dispatch({selection:{anchor:heading.from}});view.focus();setActive(heading.from);
+    // Source markers can change heading height; let CodeMirror anchor the target through layout.
+    view.dispatch({selection:{anchor:heading.from},effects:[...revealPosition(view.state,heading.from),EditorView.scrollIntoView(heading.from,{y:'start',yMargin:36})]});view.focus();setActive(heading.from);
     view.requestMeasure({read:()=>({top:Math.max(0,view.lineBlockAt(heading.from).top-36),start:view.scrollDOM.scrollTop}),write:({top,start})=>{
       if(view!==getView())return;
       if(reduced.matches||Math.abs(top-start)>1800)view.scrollDOM.scrollTo({top,behavior:'auto'});
@@ -58,10 +86,57 @@ export function createFloatingOutline({getView,settings,persist}) {
       const title=document.createElement('span');title.className='outline-title';title.textContent=heading.title;button.append(level,title);button.addEventListener('click',()=>locate(index));fragment.append(button);
     });
     nav.replaceChildren(fragment);
-    [...nav.querySelectorAll('button')].forEach((button,i)=>{if(i===active)button.setAttribute('aria-current','location');});
+    nav.children[active]?.setAttribute('aria-current','location');
+    markFolds();
   }
-  function refresh(text) {
-    if(text===source)return;source=text;headings=collectHeadings(text);active=-1;nav.replaceChildren();
+  function syncSectionActions(){
+    const view=getView(),heading=headings[active],range=view&&sectionRange(view.state.doc,headings,active);
+    const collapsed=view&&isFolded(view.state,range);
+    fold.disabled=!range;copy.disabled=!heading;
+    fold.textContent=collapsed?'展开本节':'折叠本节';
+    fold.title=range?`${fold.textContent} · ${view.state.doc.lineAt(range.to).number-view.state.doc.lineAt(range.from).number} 行正文`:fold.textContent;
+    copy.title=heading?`复制链接 · ${heading.title}`:'复制本节链接';
+  }
+  function markFolds(){
+    const view=getView();
+    if(!view||source!==view.state.doc||!rendered)return;
+    for(const [index,button] of [...nav.children].entries()){
+      const range=sectionRange(view.state.doc,headings,index);
+      const collapsed=isFolded(view.state,range);
+      button.classList.toggle('section-folded',collapsed);
+      if(collapsed)button.setAttribute('aria-label',`${headings[index].title}，正文已折叠`);
+      else button.removeAttribute('aria-label');
+    }
+    syncSectionActions();
+  }
+  function sectionAction(action,index){
+    const view=getView();
+    if(!view||isComposing(view))return;
+    refresh(view.state.doc);
+    const selected=index??headingAt(headings,view.state.selection.main.head),heading=headings[selected];
+    if(!heading){feedback('文稿没有可操作的章节。');return;}
+    if(action==='copy'){
+      const {title,id}=assignHeadingAnchors(headings)[selected];
+      const label=title.replace(/[\\[\]]/g,'\\$&');
+      copyText(`[${label}](#${encodeURIComponent(id)})`).then(
+        ()=>{if(view===getView())feedback('已复制本节的 Markdown 链接。');},
+        ()=>{if(view===getView())feedback('章节链接复制未完成，请重试。');});
+      return;
+    }
+    const range=sectionRange(view.state.doc,headings,selected);
+    if(!range){feedback('本节没有可折叠的正文。');return;}
+    const collapsed=isFolded(view.state,range);
+    const covered=view.state.selection.ranges.some(selection=>selection.to>range.from&&selection.from<=range.to);
+    view.dispatch({
+      effects:(collapsed?unfoldEffect:foldEffect).of(range),
+      ...(!collapsed&&covered?{selection:{anchor:heading.from}}:{})
+    });
+    markFolds();
+  }
+  fold.onclick=()=>sectionAction('fold',active);
+  copy.onclick=()=>sectionAction('copy',active);
+  function refresh(doc) {
+    if(doc===source)return;source=doc;headings=collectHeadings(doc.toString());active=-1;nav.replaceChildren();
     rendered=false;if(expanded)renderHeadings();
     count.textContent=`${headings.length} 个标题`;root.hidden=settings.outlinePosition==='off'||!headings.length;
     document.getElementById('editor').dataset.outlineSide=root.hidden?'off':settings.outlinePosition;
@@ -71,9 +146,11 @@ export function createFloatingOutline({getView,settings,persist}) {
     const view=getView();if(!view||isComposing(view))return;
     view.requestMeasure({key:root,read:()=>{const scroller=view.scrollDOM;if(scroller.scrollTop>0&&scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-4)return view.state.doc.length;return view.lineBlockAtHeight(Math.max(0,scroller.getBoundingClientRect().top+60-view.documentTop)).from;},write:position=>{if(view===getView()&&!isComposing(view))setActive(position);}});
   }
-  function attach(view) {
+  function attach(view,defer=false) {
     if(attached&&scrollHandler)attached.scrollDOM.removeEventListener('scroll',scrollHandler);
-    attached=view;source=null;scrollHandler=()=>measure();view.scrollDOM.addEventListener('scroll',scrollHandler,{passive:true});refresh(view.state.doc.toString());
+    attached=view;source=null;scrollHandler=()=>measure();view.scrollDOM.addEventListener('scroll',scrollHandler,{passive:true});
+    if(defer){headings=[];active=-1;rendered=false;nav.replaceChildren();miniRows.replaceChildren();preferences();}
+    else refresh(view.state.doc);
   }
   function hoverOpen(){clearTimeout(leaveTimer);clearTimeout(enterTimer);if(!expanded)enterTimer=setTimeout(()=>expand(true),45);}
   root.addEventListener('pointerenter',hoverOpen);mini.addEventListener('pointerenter',hoverOpen);
@@ -88,5 +165,10 @@ export function createFloatingOutline({getView,settings,persist}) {
   root.addEventListener('keydown',event=>{if(event.key==='Escape'&&!isComposing(getView())){event.preventDefault();event.stopPropagation();settings.outlinePinned=false;pin.setAttribute('aria-pressed','false');persist();getView()?.focus();expand(false);}});
   document.addEventListener('pointerdown',event=>{if(expanded&&!settings.outlinePinned&&!root.contains(event.target))expand(false);});
   document.querySelectorAll('[data-outline-position]').forEach(button=>button.addEventListener('click',()=>{settings.outlinePosition=button.dataset.outlinePosition;persist();preferences();}));
-  preferences();return {refresh,attach,preferences,selection:position=>setActive(position),measure,open:()=>{if(settings.outlinePosition==='off'){settings.outlinePosition='right';persist();preferences();}expand(true);}};
+  function changed(update){
+    if(source!==update.startState.doc)return;
+    const mapped=mapBodyEdit(headings,source,update.changes);
+    if(mapped){headings=mapped;source=update.state.doc;}
+  }
+  preferences();return {refresh,changed,attach,preferences,markFolds,sectionAction,selection:position=>setActive(position),measure,open:()=>{if(settings.outlinePosition==='off'){settings.outlinePosition='right';persist();preferences();}expand(true);}};
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseTSV,pasteTable,copyTableTSV} from '../src/web/table-transfer.mjs';
+import {parseTSV,pasteTable,copyTableTSV,planTablePaste} from '../src/web/table-transfer.mjs';
 import {tableCells} from '../src/web/preview-model.mjs';
 const apply=(source,changes)=>changes.slice().sort((a,b)=>b.from-a.from).reduce((s,c)=>s.slice(0,c.from)+c.insert+s.slice(c.to??c.from),source);
 const source='# 表格\n\n|  A  | B |\n| :--- | ---: |\n| 原文 | 保留 |\n\n后文  ';
@@ -17,6 +17,13 @@ test('paste from header crosses separator correctly and escapes pipes/multiline 
 });
 test('copy emits display text and lossless quoted TSV; code blocks are excluded',()=>{
  const text='| A | B |\n| --- | --- |\n| **粗体** | `x`<br>换行 |\n| a\\|b | "quoted" |';const tsv=copyTableTSV(text,0);assert.deepEqual(parseTSV(tsv),[['A','B'],['粗体','x\n换行'],['a|b','"quoted"']]);assert.equal(copyTableTSV('```md\n'+text+'\n```',12),null);
+});
+test('whole-row TSV preserves quoted cells, and paste plans report their expansion',()=>{
+ const text='| A | B |\n| --- | --- |\n| **粗体** | `x`<br>换行 |\n| a\\|b | "quoted" |';
+ assert.deepEqual(parseTSV(copyTableTSV(text,0,1)),[['粗体','x\n换行']]);
+ assert.equal(copyTableTSV(text,0,5),null);
+ const {width,rowCount,addedRows,addedColumns}=planTablePaste(source,source.indexOf('原文'),1,1,'甲\t乙\r\n丙\t丁\r\n');
+ assert.deepEqual([width,rowCount,addedRows,addedColumns],[3,3,1,1]);
 });
 test('bounded paste rejects oversize before editing',()=>{assert.throws(()=>pasteTable(source,source.indexOf('原文'),1,1,Array(101).fill('x').join('\t')),/100/);assert.throws(()=>parseTSV('x'.repeat(1024*1024+1)),/1 MB/);});
 test('blockquote table markers are not cells and new rows remain in the quote',()=>{

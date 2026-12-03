@@ -57,5 +57,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Compile both architectures (CI-only static icon, ad-hoc)
         run: MOKUNE_ARCH=universal MOKUNE_ICON_STYLE=legacy bash scripts/build.sh
-      - run: pnpm test && bash scripts/test-native.sh && bash scripts/test-webkit-interaction.sh && bash scripts/test-update-exit.sh
+      - run: pnpm test && bash scripts/test-native.sh && bash scripts/test-closed-tabs.sh && bash scripts/test-iterations-native.sh && bash scripts/test-library-search.sh && bash scripts/test-workspace-watcher.sh && bash scripts/test-library-search-app.sh && bash scripts/test-workspace-replacement.sh && bash scripts/test-search-app.sh && bash scripts/test-tab-operations.sh && bash scripts/test-interface-app.sh && bash scripts/test-keybindings-native.sh && bash scripts/test-spelling-native.sh && bash scripts/test-export-panel-app.sh && bash scripts/test-writing-preferences-app.sh && bash scripts/test-command-discovery-app.sh && bash scripts/test-webkit-interaction.sh && bash scripts/test-update-exit.sh
       # No binary upload: EPL source review, rights, branding, signing and notarization remain gated.

@@ -14,7 +14,7 @@ s=s.replace('FileManager.default.urls(for: .applicationSupportDirectory, in: .us
 s=s.replace('let config = WKWebViewConfiguration()','let config = WKWebViewConfiguration();config.websiteDataStore = .nonPersistent();config.userContentController.addUserScript(WKUserScript(source:"localStorage.setItem(\'mokune.settings\',JSON.stringify({autoSave:false}));",injectionTime:.atDocumentStart,forMainFrameOnly:true))')
 s=s.replace('Bundle.main.resourceURL',f'Optional(URL(fileURLWithPath:{str(root / "dist")!r}))'.replace("'",'"'))
 s=s.replace('NSApp.activate(ignoringOtherApps: true)','/* QA does not activate the user window. */')
-a=s.index('            ready = true\n            restoreWorkspace()');b=s.index('        case "quitReady":',a)
+a=s.index('            ready = true\n');b=s.index('        case "quitReady":',a)
 s=s[:a]+'            ready=true;sessionHarnessReady(self)\n'+s[b:]
 s=s.replace('modalBusy=true;let response=alert.runModal();modalBusy=false','modalBusy=true;let response:NSApplication.ModalResponse = .alertThirdButtonReturn;modalBusy=false')
 s=s.replace('func windowWillClose(_ notification: Notification) {','func windowWillClose(_ notification: Notification) {qaWillClose(self);')
@@ -29,6 +29,15 @@ for source in (root/'src/native').glob('*.swift'):
  s=source.read_text()
  if source.name=='ResourceIntegration.swift':
   s=s.replace('let response=alert.runModal()','let response:NSApplication.ModalResponse = .alertFirstButtonReturn')
+  s=s.replace('let response:NSApplication.ModalResponse = .alertFirstButtonReturn;modalBusy=false\n                guard fileURL==url','let response=qaAttachmentChoice;modalBusy=false\n                guard fileURL==url')
+  present='modalBusy=true;_ = alert.runModal();alert.window.close();modalBusy=false'
+  assert s.count(present)==1
+  s=s.replace(present,'''DispatchQueue.main.asyncAfter(deadline:.now()+0.7){
+            if NSApp.modalWindow===alert.window && alert.window.isVisible {
+                qaPreviewed=url;NSApp.stopModal(withCode:.alertFirstButtonReturn)
+            }
+        }
+        '''+present)
   s=s.replace('let response=panel.runModal()','let response:NSApplication.ModalResponse = .OK').replace('let source=panel.url','let source=Optional(qaRoot.appendingPathComponent("source.pdf"))')
  if source.name=='ImageImportIntegration.swift':
   s=s.replace('let response=panel.runModal()','let response:NSApplication.ModalResponse = .OK').replace('let source=panel.url','let source=Optional(qaRoot.appendingPathComponent("new.svg"))')

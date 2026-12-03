@@ -152,10 +152,11 @@
   {
     "action": "paragraph",
     "title": "正文",
-    "binding": "Mod-0",
+    "binding": "Mod-Shift-0",
     "key": "0",
     "modifiers": [
-      "command"
+      "command",
+      "shift"
     ]
   },
   {

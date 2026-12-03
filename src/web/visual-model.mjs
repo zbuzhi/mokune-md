@@ -12,7 +12,8 @@ export function cellModel(text,position,row=null,column=null){
  if(row==null){const sourceRow=text.slice(table.from,position).split('\n').length-1;row=sourceRow===0?0:Math.max(0,sourceRow-1);const offset=table.from+lines.slice(0,sourceRow).reduce((n,line)=>n+line.length+1,0);column=tableCells(lines[sourceRow]||'',offset).findLastIndex(cell=>cell.from<=position);}
  row=Math.max(0,Math.min(rows-1,row));column=Math.max(0,Math.min(width-1,column??0));
  const index=row===0?0:row+1,from=table.from+lines.slice(0,index).reduce((n,line)=>n+line.length+1,0),cells=tableCells(lines[index],from),cell=cells[column];
- return {tableFrom:table.from,row,column,rows,width,line:lines[index],lineFrom:from,cell,value:cell?.text||''};
+ const heading=tableCells(lines[0])[column]?.text||'';
+ return {tableFrom:table.from,row,column,rows,width,line:lines[index],lineFrom:from,cell,heading,value:cell?.text||''};
 }
 export function cellChange(model,value){
  if(value===model.value)return [];
@@ -42,7 +43,7 @@ export function pictureChanges(model,{title=model.title,width=model.width,height
  align=imageAlignment(align);width=imageDimension(width);height=imageDimension(height,'height');const changes=[];
  const escapedAlt=alt.replace(/[\\`*_{}\[\]<>!|]/g,'\\$&'),quoted='"'+title.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
  if(!model.inline&&(title!==model.title||reference!==model.reference||alt!==model.alt)){
-  changes.push({from:model.from,to:model.to,insert:'!['+escapedAlt+']('+reference+(title?' '+quoted:'')+')'});
+  changes.push({from:model.from,to:model.to,insert:'!['+(alt===model.alt?model.altSource:escapedAlt)+']('+reference+(title?' '+quoted:'')+')'});
  }else{
   if(alt!==model.alt)changes.push({from:model.from+2,to:model.labelEnd,insert:escapedAlt});
   if(reference!==model.reference)changes.push({from:model.urlFrom,to:model.urlEnd,insert:reference});

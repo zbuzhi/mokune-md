@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {sourceManifest} from './lib/source-package.mjs';
 import {digest} from './lib/dependency-inventory.mjs';
+import {pruneLocalPackages} from './lib/local-packages.mjs';
 const pkg=JSON.parse(await readFile('package.json','utf8')),build=JSON.parse(await readFile('app.build.json','utf8')),manifest=await sourceManifest(),root=path.resolve('.release'),finalDestination=path.join(root,`mokune-md-${pkg.version}-build${build.build}-draft`);
 const readiness=JSON.parse(await readFile('output/release-readiness.json','utf8'));if(readiness.sourceManifestSHA256!==digest(JSON.stringify(manifest)))throw Error('Stale source readiness report; rerun release gate');
 await mkdir(root,{recursive:true});try{await stat(finalDestination);throw Error('Draft destination already exists; refusing overwrite');}catch(error){if(error.code!=='ENOENT')throw error;}
@@ -28,6 +29,10 @@ if(process.argv.includes('--with-app')){
 for(const name of ['source-manifest.json','release-readiness.json',...(process.argv.includes('--with-app')?['build-manifest.json']:[])])hashes.push({name,sha256:digest(await readFile(path.join(destination,name)))});
 await writeFile(path.join(destination,'SHA256SUMS.txt'),hashes.map(item=>`${item.sha256}  ${item.name}`).join('\n')+'\n');
 await writeFile(path.join(destination,'DRAFT-NOT-PUBLISHED.txt'),'Local review material only. Public source and binary blockers are in release-readiness.json. Ad-hoc app is not a notarized release. No repository was created, no tag pushed, no release uploaded.\n');
-await rename(destination,finalDestination);console.log(JSON.stringify({destination:finalDestination,files:manifest.files.length,hashes,published:false},null,2));
+await rename(destination,finalDestination);
+if(process.argv.includes('--with-app')){
+ for(const item of await pruneLocalPackages(process.cwd(),{keepRelease:finalDestination}))console.error(`Removed old Mokune package: ${item}`);
+}
+console.log(JSON.stringify({destination:finalDestination,files:manifest.files.length,hashes,published:false},null,2));
 
 }catch(error){await rm(destination,{recursive:true,force:true});throw error;}

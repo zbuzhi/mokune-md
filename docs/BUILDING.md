@@ -20,7 +20,7 @@ MOKUNE_ARCH=x86_64 pnpm run build
 MOKUNE_ARCH=universal pnpm run build
 ```
 
-universal 从两个独立目标编译后 lipo 合并并验证架构。编译包含 Intel 不等于已经在 Intel Mac 上运行验收；最低部署目标 13.3 也不等于所有旧版系统都做过实机检查。当前系统及工具链写入 dist/build-manifest.json。
+universal 从两个独立目标编译后 lipo 合并并验证架构。编译包含 Intel 不等于已经在 Intel Mac 上运行验收；最低部署目标 13.3 也不等于所有旧版系统都做过实机检查。当前系统及工具链写入 dist/build-manifest.json。新包完成签名校验后替换旧包，并清理输出目录里的旧 Mokune 安装包。
 
 ## 检查与测试
 

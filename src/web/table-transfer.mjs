@@ -33,10 +33,10 @@ export function tableGrid(text,position){
 }
 const encode=value=>value.replace(/\r\n?|\n/g,'<br>').replace(/(\\*)\|/g,(all,slashes)=>slashes.length%2?all:slashes+'\\|');
 function append(line,values){const trimmed=line.trimEnd(),trailing=/(^|[^\\])(?:\\\\)*\|$/.test(trimmed),at=trailing?trimmed.length-1:line.length;return line.slice(0,at)+values.map(value=>(trailing?'| ':' | ')+value+(trailing?' ':'')).join('')+line.slice(at);}
-export function pasteTable(text,position,row,column,source){
+export function planTablePaste(text,position,row,column,source){
  const table=tableGrid(text,position),model=cellModel(text,position,row,column);if(!table||!model)return null;
  const matrix=parseTSV(source);if(matrix.some(row=>row.some(value=>value.length>20000)))throw new Error('单元格最多支持 20,000 个字符。');const matrixWidth=Math.max(...matrix.map(row=>row.length)),width=Math.max(table.width,column+matrixWidth),rowCount=Math.max(table.lines.length-1,row+matrix.length);
- if(width>100||rowCount>5000||width*rowCount>50000)throw new Error('粘贴后超过 100 列、5,000 行或 50,000 个单元格，未修改正文。');
+ if(width>100||rowCount>5000||width*rowCount>50000)throw new Error(`粘贴需要 ${rowCount} 行 × ${width} 列，超过上限（5,000 行、100 列、50,000 个单元格）。表格保持原样。`);
  const changes=[];let offset=table.from;
  for(let physical=0;physical<table.lines.length;physical++){
   const line=table.lines[physical],cells=tableCells(line),logical=physical===0?0:physical-1,values=Array(width).fill('');
@@ -52,7 +52,23 @@ export function pasteTable(text,position,row,column,source){
   if(updated!==line)changes.push({from:offset,to:offset+line.length,insert:updated});offset+=line.length+1;
  }
  if(rowCount>table.lines.length-1){const lines=[];for(let r=table.lines.length-1;r<rowCount;r++){const values=Array(width).fill(''),incoming=matrix[r-row];if(incoming)for(let c=0;c<matrixWidth;c++)values[column+c]=encode(incoming[c]??'');lines.push(table.prefix+'| '+values.join(' | ')+' |');}changes.push({from:table.to,insert:'\n'+lines.join('\n')});}
- return changes;
+ return {changes,addedRows:rowCount-model.rows,addedColumns:width-table.width,rowCount,width};
 }
+export function pasteTable(text,position,row,column,source){return planTablePaste(text,position,row,column,source)?.changes??null;}
 export function tableCellText(source){const tokens=plainParser.parseInline(source.replace(/<br\s*\/?>/gi,'\n'),{});const collect=list=>list.map(token=>token.children?collect(token.children):['text','code_inline'].includes(token.type)?token.content:['softbreak','hardbreak'].includes(token.type)?'\n':token.type==='image'?token.content:'').join('');return collect(tokens);}
-export function copyTableTSV(text,position){const table=tableGrid(text,position);if(!table)return null;return table.lines.filter((_,i)=>i!==1).map(line=>{const cells=tableCells(line);return Array.from({length:table.width},(_,i)=>{const value=tableCellText(cells[i]?.text||'');return /[\t\r\n"]/.test(value)?'"'+value.replaceAll('"','""')+'"':value;}).join('\t');}).join('\r\n');}
+export function tableColumnLabel(model){
+ const heading=tableCellText(model.heading).replace(/\s+/g,' ').trim(),short=heading.slice(0,60);
+ return `第 ${model.column+1} 列`+(short?` · ${short}${short.length<heading.length?'…':''}`:'');
+}
+export function copyTableTSV(text,position,row=null){
+ const table=tableGrid(text,position);if(!table)return null;
+ const rows=table.lines.filter((_,i)=>i!==1);
+ if(row!==null&&rows[row]===undefined)return null;
+ return (row===null?rows:[rows[row]]).map(line=>{
+  const cells=tableCells(line);
+  return Array.from({length:table.width},(_,i)=>{
+   const value=tableCellText(cells[i]?.text||'');
+   return /[\t\r\n"]/.test(value)?'"'+value.replaceAll('"','""')+'"':value;
+  }).join('\t');
+ }).join('\r\n');
+}

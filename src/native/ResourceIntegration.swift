@@ -1,4 +1,5 @@
 import AppKit
+import QuickLookUI
 extension AppDelegate {
     @objc func showResources(){if ready && !composing{action("resources")}}
     @objc func insertAttachment(){if ready && !composing{action("importAttachment")}}
@@ -31,11 +32,30 @@ extension AppDelegate {
         guard ready,!inputComposing,let reference=body["reference"] as? String,let root=fileURL?.deletingLastPathComponent(),let url=LocalImageResolver.resolve(reference,root:root,allowedRoot:images.scope(for:root)) else{send(["type":"resourceResult","id":body["id"] ?? "","error":"本地原图片无法定位；远程图片需先下载，失效路径需先修复。"]);return}
         NSWorkspace.shared.activateFileViewerSelecting([url]);send(["type":"resourceResult","id":body["id"] ?? "","ok":true])
     }
-    func revealResource(_ body:[String:Any]) {
-        guard let id=body["id"] as? String,let pending=pendingResources,body["scanID"] as? String==pending.id,let path=body["path"] as? String,pending.inventory.files[path] != nil else{return}
+    private func verifiedResource(_ body:[String:Any])->URL?{
+        guard let pending=pendingResources,body["scanID"] as? String==pending.id,let path=body["path"] as? String,let stamp=pending.inventory.files[path] else{return nil}
         let url=URL(fileURLWithPath:path)
-        guard url.resolvingSymlinksInPath().path==path,(try? ResourceInventory.stamp(url))==pending.inventory.files[path] else{send(["type":"resourceResult","id":id,"error":"资源已变化，请重新检查。"]) ;return}
+        guard url.resolvingSymlinksInPath().path==path,(try? ResourceInventory.stamp(url))==stamp else{return nil}
+        return url
+    }
+    func revealResource(_ body:[String:Any]){
+        guard let id=body["id"] as? String else{return}
+        guard let url=verifiedResource(body) else{send(["type":"resourceResult","id":id,"error":"资源已变化，请重新检查。"]);return}
         NSWorkspace.shared.activateFileViewerSelecting([url]);send(["type":"resourceResult","id":id,"ok":true])
+    }
+    func previewResource(_ body:[String:Any]){
+        guard let id=body["id"] as? String else{return}
+        guard ready,!modalBusy,!inputComposing,let url=verifiedResource(body) else{send(["type":"resourceResult","id":id,"error":"资源已变化，请重新检查。"]);return}
+        guard presentResourcePreview(url) else{send(["type":"resourceResult","id":id,"error":"此附件暂时无法预览。"]);return}
+        send(["type":"resourceResult","id":id,"ok":true]);drainDeferredOpens()
+    }
+    private func presentResourcePreview(_ url:URL)->Bool{
+        let frame=NSRect(x:0,y:0,width:min(600,max(300,window.frame.width-90)),height:min(400,max(180,window.frame.height-140)))
+        guard let preview=QLPreviewView(frame:frame,style:.normal) else{return false}
+        let alert=NSAlert();alert.messageText=url.lastPathComponent;alert.addButton(withTitle:"关闭")
+        preview.previewItem=url as NSURL;alert.accessoryView=preview
+        modalBusy=true;_ = alert.runModal();alert.window.close();modalBusy=false
+        return true
     }
     func navigateResource(_ body:[String:Any]) {
         guard let pending=pendingResources,body["scanID"] as? String==pending.id,
@@ -83,7 +103,22 @@ extension AppDelegate {
         let panel=NSOpenPanel();panel.title="复制附件到文稿 assets";panel.allowsMultipleSelection=false;panel.canChooseDirectories=false
         modalBusy=true;let response=panel.runModal();modalBusy=false
         guard response == .OK,let source=panel.url else{send(["type":"resourceResult","id":id,"cancelled":true]);return}
-        do{let result=try ImageImport.copy(source,beside:url,allowAny:true);send(["type":"resourceResult","id":id,"reference":result.reference,"name":result.name])}
+        guard fileURL==url else{send(["type":"resourceResult","id":id,"error":"当前文稿已切换，未插入附件。"]);return}
+        do{
+            let result=try ImageImport.copy(source,beside:url,allowAny:true){[self] name,reusable in
+                let alert=NSAlert();alert.messageText="已存在同名附件";alert.informativeText="assets 中已有「\(name)」。可另存一份，或直接引用已有文件。"
+                alert.addButton(withTitle:"保留两份")
+                if reusable{alert.addButton(withTitle:"复用已有文件")}
+                alert.addButton(withTitle:"取消").keyEquivalent="\u{1b}"
+                modalBusy=true;let response=alert.runModal();modalBusy=false
+                guard fileURL==url else{throw ImageImportError.changed}
+                if response == .alertFirstButtonReturn{return .keepBoth}
+                if reusable && response == .alertSecondButtonReturn{return .reuse}
+                return .cancel
+            }
+            send(["type":"resourceResult","id":id,"reference":result.reference,"name":result.name])
+        }catch ImageImportError.cancelled{send(["type":"resourceResult","id":id,"cancelled":true])}
+        catch ImageImportError.changed{send(["type":"resourceResult","id":id,"error":"文稿或同名附件已变化，请重新选择。"])}
         catch{send(["type":"resourceResult","id":id,"error":"附件复制未完成。仅支持普通文件、每份不超过 20 MB，原文件保持不变。"])}
     }
 }

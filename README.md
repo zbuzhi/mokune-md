@@ -21,10 +21,12 @@
 
 ## 平时会用到的
 
-- **写长文**：多标签、大纲、文件夹树和全文搜索。关掉再打开，也能接着上次的位置写。
+- **写长文**：可排序与固定的多标签、大纲、可调宽度文件夹树和全局查找。搜索结果按文件分组，也能找到未保存的修改；支持正则及目录排除。关掉再打开，也能接着上次的位置写。
 - **整理内容**：表格里直接改字，拖动图片边缘调整大小；代码高亮、公式、Mermaid、脚注和 Front Matter 也都支持。
-- **管理文稿**：未保存内容恢复、本地版本历史、磁盘冲突比较；文件移动后维护相对链接。
+- **管理文稿**：未保存内容恢复、本地版本历史、磁盘冲突比较；文件移动后维护相对链接；跨文件替换先预览、再应用，可整批撤销。
 - **交付文档**：按当前主题导出 HTML 或 PDF，带上图片、公式和图表。
+
+开发版还支持在“设置”中自定义快捷键，以及可选的英文拼写检查；快捷键冲突会提示，拼写修正由你确认。
 
 内置 16 套主题，也可以导入自己的主题。正文宽度、字号和大纲位置都能调整。
 
@@ -37,9 +39,9 @@
 
 ## 开始使用
 
-**0.1.0 未公证预览版**
+**0.1.1 未公证预览版**
 
-[下载 DMG](https://github.com/zbuzhi/mokune-md/releases/download/v0.1.0/mokune-md-0.1.0-macos-universal-UNNOTARIZED-PREVIEW.dmg) · [下载 ZIP](https://github.com/zbuzhi/mokune-md/releases/download/v0.1.0/mokune-md-0.1.0-macos-universal-UNNOTARIZED-PREVIEW.zip) · [校验文件](https://github.com/zbuzhi/mokune-md/releases/download/v0.1.0/SHA256SUMS.txt)
+[下载 DMG](https://github.com/zbuzhi/mokune-md/releases/download/v0.1.1/mokune-md-0.1.1-macos-universal-UNNOTARIZED-PREVIEW.dmg) · [下载 ZIP](https://github.com/zbuzhi/mokune-md/releases/download/v0.1.1/mokune-md-0.1.1-macos-universal-UNNOTARIZED-PREVIEW.zip) · [校验文件](https://github.com/zbuzhi/mokune-md/releases/download/v0.1.1/SHA256SUMS.txt)
 
 同一份安装包支持 Apple Silicon 和 Intel。本版尚未经过 Apple 公证，首次打开可能被 macOS 拦截。
 
@@ -65,7 +67,10 @@ open "dist/Mokune MD.app"
 | --- | --- |
 | 保存文稿 | `⌘S` |
 | 切换源码与即时预览 | `⌘/` |
-| 快速打开文稿 | `⌘P` |
+| 恢复关闭的标签 | `⌘⇧T` |
+| 快速打开文稿 | `⌘⌃O` |
+| 导出文稿（PDF / HTML） | `⌘P` |
+| 文内查找与替换 / 全局查找 | `⌘F` / `⌘⇧F` |
 | 打开命令面板 | `⌘⇧P` |
 | 查看快捷键提示 | 按住 `⌘` 半秒，松开收起 |
 
@@ -75,8 +80,14 @@ open "dist/Mokune MD.app"
 
 [编辑操作](docs/EDITING.md) · [Markdown 支持范围](docs/MARKDOWN-COVERAGE.md) · [图片与附件](docs/RESOURCES.md) · [导出](docs/EXPORT.md)
 
+已完成能力与后续改进见 [基础功能核对](docs/FEATURE-PRIORITIES.md)。
+
 遇到问题，欢迎提 [Issue](https://github.com/zbuzhi/mokune-md/issues)，带上系统版本和复现步骤就好。想改代码可以看 [贡献指南](CONTRIBUTING.md)；安全漏洞请走 [私密报告](SECURITY.md)。
 
 ## 许可
 
 项目代码采用 [MIT](LICENSE)。依赖、主题和字体保留各自许可证，详见 [第三方声明](THIRD_PARTY_NOTICES.md)。
+
+大文档库搜索支持后台缓存、分批结果、进度及停止/继续；搜索历史按文件夹保存并恢复全部搜索选项。详见 [编辑与搜索](docs/EDITING.md)。
+
+右上角“⋯”汇集常用操作；⌘⇧P 可按别名、英文或快捷键搜索命令，⌘⇧/ 打开内置操作指南。原有菜单与快捷键继续保留。
