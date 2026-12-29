@@ -20,7 +20,17 @@ let qaRoot=URL(fileURLWithPath:ProcessInfo.processInfo.arguments[1],isDirectory:
 func qaCheck(_ value:Bool,_ message:String){guard value else{fputs("FAIL: \(message)\n",stderr);exit(1)};print("PASS: \(message)")}
 func qaPause()async{try? await Task.sleep(nanoseconds:100_000_000)}
 @MainActor func qaJS(_ owner:AppDelegate,_ script:String)async throws->Any?{try await withCheckedThrowingContinuation{c in owner.webView.evaluateJavaScript(script){v,e in if let e=e{c.resume(throwing:e)}else{c.resume(returning:v)}}}}
-@MainActor func qaWait(_ owner:AppDelegate,_ script:String)async throws{for _ in 0..<200{if try await qaJS(owner,script) as? Bool==true{return};await qaPause()};throw NSError(domain:"Writing QA: "+script,code:1)}
+@MainActor func qaWait(_ owner:AppDelegate,_ script:String)async throws{
+  var lastPhase:ExportJob.Phase?
+  for _ in 0..<200{
+    if let job=owner.exportJob,job.isPreview,job.phase != lastPhase {
+      lastPhase=job.phase;print("PDF preview:",job.phase)
+    }
+    if try await qaJS(owner,script) as? Bool==true{return}
+    await qaPause()
+  }
+  throw NSError(domain:"Export QA: "+script,code:1)
+}
 @MainActor func qaKey(_ owner:AppDelegate,_ chars:String,_ flags:NSEvent.ModifierFlags,_ code:UInt16)->NSEvent{NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:owner.window.windowNumber,context:nil,characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code)!}
 // Measure the displayed PNG at its native resolution without a second WebKit canvas.
 func hasPreviewMargins(_ source:String)->Bool{
@@ -261,5 +271,26 @@ func searchHarnessReady(_ owner:AppDelegate){Task{@MainActor in
 }}
 let app=NSApplication.shared;app.setActivationPolicy(.accessory)
 let delegate=AppDelegate();app.delegate=delegate
-DispatchQueue.global().asyncAfter(deadline:.now()+120){fputs("Native export panel QA timed out\n",stderr);_exit(1)}
+func qaLogBlockedExport(){
+  // Only sample this disposable test process on a hosted runner.
+  guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"]=="true" else{return}
+  let trace=qaRoot.appendingPathComponent("export-sample.txt")
+  let sampler=Process()
+  sampler.executableURL=URL(fileURLWithPath:"/usr/bin/sample")
+  sampler.arguments=[String(getpid()),"1","10","-file",trace.path]
+  do {
+    try sampler.run()
+    sampler.waitUntilExit()
+    let contents=try String(contentsOf:trace,encoding:.utf8)
+    if let start=contents.range(of:"Call graph:"){
+      let stack=contents[start.upperBound...].split(separator:"\n").dropFirst().prefix{ $0.hasPrefix("    +") }
+      print(stack.prefix(80).joined(separator:"\n"))
+    }
+  } catch {print("No export stack available:",error)}
+}
+DispatchQueue.global().asyncAfter(deadline:.now()+120){
+  fputs("Native export panel QA timed out\n",stderr)
+  qaLogBlockedExport()
+  _exit(1)
+}
 app.run()
