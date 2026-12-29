@@ -54,7 +54,13 @@ func qaPause()async{try? await Task.sleep(nanoseconds:100_000_000)}
   owner.send(["type":"pdfPreviewAvailable"])
   owner.documents=[sample];owner.activateDocument(sample)
   try await qaWait(owner,"window.mokune.snapshot().raw.includes('END-OF-DOCUMENT')")
-  let shown="document.querySelector('#export-panel').open && document.querySelector('.pdf-canvas img')?.naturalWidth>0 && !document.querySelector('#export-panel [data-print]').disabled"
+  let shown="""
+  (()=>{
+    const image=document.querySelector('.pdf-canvas img');
+    return document.querySelector('#export-panel').open && image?.complete && image.naturalWidth>0 &&
+      image.currentSrc===image.src && !document.querySelector('#export-panel [data-print]').disabled;
+  })()
+  """
   let setRange="value=>{let input=document.querySelector('#export-panel [name=pages]');input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}))}"
   owner.showExport()
   try await qaWait(owner,"document.querySelector('#export-panel').open")
@@ -66,8 +72,8 @@ func qaPause()async{try? await Task.sleep(nanoseconds:100_000_000)}
   }
   let cached=try Data(contentsOf:original)
   let pageFillsPreview="""
-  (()=>{
     const img=document.querySelector('.pdf-canvas img'),canvas=document.createElement('canvas');
+    await img.decode();
     canvas.width=200;canvas.height=282;
     const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,200,282);
     const pixels=ctx.getImageData(0,0,200,282).data;
@@ -75,9 +81,9 @@ func qaPause()async{try? await Task.sleep(nanoseconds:100_000_000)}
       if(Math.abs(pixels[(200*y+x)*4]-pixels[0])>48)return true;
     }
     return false;
-  })()
   """
-  qaCheck((try await qaJS(owner,pageFillsPreview) as? Bool)==true,"preview scales page content to the actual paper margins")
+  let fills=try await owner.webView.callAsyncJavaScript(pageFillsPreview,arguments:[:],in:nil,contentWorld:.page)
+  qaCheck(fills as? Bool==true,"preview scales page content to the actual paper margins")
   qaCheck(owner.exportJob?.phase == .previewing && owner.exportJob?.prepared?.layout.useEditorWidth==false,"a full paper-width PDF exists before choosing a destination")
   let links=pdf.page(at:0)?.annotations ?? []
   qaCheck(pdf.page(at:0)?.string?.contains("资料索引")==true && pdf.page(at:1)?.string?.contains("物料批次")==true,"Chinese PDF text remains searchable")
@@ -182,7 +188,11 @@ func searchHarnessReady(_ owner:AppDelegate){Task{@MainActor in
   let menus=NSApp.mainMenu!.items.compactMap{$0.submenu}.flatMap{$0.items}
   qaCheck(menus.contains{ $0.action == #selector(AppDelegate.showExport) && $0.keyEquivalent=="p" && $0.keyEquivalentModifierMask == .command },"real File menu displays Cmd-P for export")
   qaCheck(owner.shortcutStore?.commands["Mod-Shift-e"]=="exportPDF"&&owner.shortcutStore?.commands["Mod-Alt-Shift-e"]=="exportHTML","direct PDF and HTML shortcuts remain available")
-  let raw="\u{feff}# Export\r\n\r\n中文 unsaved\n",document=DocumentSession(id:"export-qa");document.raw=raw;owner.documents=[document];owner.activateDocument(document);await qaPause()
+  let raw="\u{feff}# Export\r\n\r\n中文 unsaved\n",document=DocumentSession(id:"export-qa")
+  // Load a real draft so WebKit and the native close guard agree even after the draft timer fires.
+  document.raw=raw;document.dirty=true
+  owner.documents=[document];owner.activateDocument(document)
+  try await qaWait(owner,"window.mokune.snapshot().raw.includes('中文 unsaved')")
   qaCheck(owner.handleShortcutEvent(qaKey(owner,"p",.command,35))==nil,"native Cmd-P is consumed once")
   try await qaWait(owner,"document.querySelector('#export-panel').open")
   qaCheck((try await qaJS(owner,"window.mokune.snapshot().raw") as? String)==raw,"export opens without saving or altering the active draft")
@@ -209,7 +219,6 @@ func searchHarnessReady(_ owner:AppDelegate){Task{@MainActor in
   qaCheck(qaExportPasteboard.string(forType:.string)==lastGood.path,"copy uses the native pasteboard with the actual Unicode and space-containing output path")
 
   let other=DocumentSession(id:"unrelated");other.raw="Other document";owner.documents.append(other);owner.publishTabs()
-  document.dirty=true
   owner.beginExport(["exportID":"waiting","tabID":document.id])
   owner.closeTab(["id":other.id])
   qaCheck(qaExportClosePrompts==0 && owner.exportJob?.id=="waiting" && owner.documents.count==1,"closing a different tab does not interrupt the source export")
@@ -217,7 +226,7 @@ func searchHarnessReady(_ owner:AppDelegate){Task{@MainActor in
   qaCheck(qaExportClosePrompts==1 && owner.exportJob?.id=="waiting" && owner.documents.contains{$0===document},"wait keeps both the exporting tab and its export")
   qaExportCloseChoice = .alertSecondButtonReturn
   owner.closeTab(["id":document.id])
-  qaCheck(qaExportClosePrompts==2 && !owner.exportBusy && owner.documents.contains{$0===document} && document.raw==raw,"cancel stops the export and returns to the ordinary unsaved-close guard")
+  qaCheck(qaExportClosePrompts==2 && !owner.exportBusy && owner.documents.contains{$0===document} && document.dirty && document.raw==raw,"cancel stops the export and returns to the ordinary unsaved-close guard")
   qaCheck(owner.lastExportURL==lastGood,"cancel retains the last successful output")
 
   let protected=qaRoot.appendingPathComponent("existing.pdf")
