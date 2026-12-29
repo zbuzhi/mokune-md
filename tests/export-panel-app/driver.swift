@@ -22,6 +22,22 @@ func qaPause()async{try? await Task.sleep(nanoseconds:100_000_000)}
 @MainActor func qaJS(_ owner:AppDelegate,_ script:String)async throws->Any?{try await withCheckedThrowingContinuation{c in owner.webView.evaluateJavaScript(script){v,e in if let e=e{c.resume(throwing:e)}else{c.resume(returning:v)}}}}
 @MainActor func qaWait(_ owner:AppDelegate,_ script:String)async throws{for _ in 0..<200{if try await qaJS(owner,script) as? Bool==true{return};await qaPause()};throw NSError(domain:"Writing QA: "+script,code:1)}
 @MainActor func qaKey(_ owner:AppDelegate,_ chars:String,_ flags:NSEvent.ModifierFlags,_ code:UInt16)->NSEvent{NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:owner.window.windowNumber,context:nil,characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code)!}
+// Measure the displayed PNG at its native resolution without a second WebKit canvas.
+func hasPreviewMargins(_ source:String)->Bool{
+  let prefix="data:image/png;base64,"
+  guard source.hasPrefix(prefix),let data=Data(base64Encoded:String(source.dropFirst(prefix.count))),
+        let bitmap=NSBitmapImageRep(data:data),
+        let background=bitmap.colorAt(x:0,y:0)?.usingColorSpace(.sRGB)?.redComponent else{return false}
+  let w=bitmap.pixelsWide,h=bitmap.pixelsHigh
+  guard w>0,h>0,abs(Double(w)/Double(h)-210.0/297.0)<0.002 else{return false}
+  // The first heading starts next to the 14 mm left and top margins of A4.
+  for y in stride(from:h*12/297,to:h*30/297,by:2){
+    for x in stride(from:w*12/210,to:w*21/210,by:2){
+      if let red=bitmap.colorAt(x:x,y:y)?.usingColorSpace(.sRGB)?.redComponent,abs(red-background)*255>48{return true}
+    }
+  }
+  return false
+}
 @MainActor func checkPDFPreview(_ owner:AppDelegate)async throws{
   let sample=DocumentSession(id:"preview-qa")
   let rows=(1...80).map{String(format:"| ITEM-%03d | 物料批次 | %d |",$0,$0*3)}.joined(separator:"\n")
@@ -66,24 +82,15 @@ func qaPause()async{try? await Task.sleep(nanoseconds:100_000_000)}
   try await qaWait(owner,"document.querySelector('#export-panel').open")
   qaCheck((try await qaJS(owner,"document.querySelector('#export-settings').hidden") as? Bool)==true,"Cmd-P starts with a clean, collapsed preview")
   _ = try await qaJS(owner,"document.querySelector('#export-panel [data-details]').click();document.querySelector('#export-panel [name=running]').click()")
+  print("Waiting for the first paginated preview")
   try await qaWait(owner,shown)
+  print("Checking the displayed first page and its source PDF")
+  let source=try await qaJS(owner,"document.querySelector('.pdf-canvas img').currentSrc") as? String
+  qaCheck(hasPreviewMargins(source ?? ""),"preview scales page content to the actual paper margins")
   guard let original=owner.exportJob?.prepared?.url,let pdf=PDFDocument(url:original),pdf.pageCount>=3 else{
     throw NSError(domain:"No paginated preview",code:1)
   }
   let cached=try Data(contentsOf:original)
-  let pageFillsPreview="""
-    const img=document.querySelector('.pdf-canvas img'),canvas=document.createElement('canvas');
-    await img.decode();
-    canvas.width=200;canvas.height=282;
-    const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,200,282);
-    const pixels=ctx.getImageData(0,0,200,282).data;
-    for(let y=12;y<48;y++)for(let x=8;x<36;x++){
-      if(Math.abs(pixels[(200*y+x)*4]-pixels[0])>48)return true;
-    }
-    return false;
-  """
-  let fills=try await owner.webView.callAsyncJavaScript(pageFillsPreview,arguments:[:],in:nil,contentWorld:.page)
-  qaCheck(fills as? Bool==true,"preview scales page content to the actual paper margins")
   qaCheck(owner.exportJob?.phase == .previewing && owner.exportJob?.prepared?.layout.useEditorWidth==false,"a full paper-width PDF exists before choosing a destination")
   let links=pdf.page(at:0)?.annotations ?? []
   qaCheck(pdf.page(at:0)?.string?.contains("资料索引")==true && pdf.page(at:1)?.string?.contains("物料批次")==true,"Chinese PDF text remains searchable")
@@ -254,5 +261,5 @@ func searchHarnessReady(_ owner:AppDelegate){Task{@MainActor in
 }}
 let app=NSApplication.shared;app.setActivationPolicy(.accessory)
 let delegate=AppDelegate();app.delegate=delegate
-DispatchQueue.main.asyncAfter(deadline:.now()+120){fputs("Native writing QA timed out\n",stderr);exit(1)}
+DispatchQueue.global().asyncAfter(deadline:.now()+120){fputs("Native export panel QA timed out\n",stderr);_exit(1)}
 app.run()
