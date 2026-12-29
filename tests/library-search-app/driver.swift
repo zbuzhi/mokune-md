@@ -32,7 +32,11 @@ func searchHarnessReady(_ owner:AppDelegate){Task{@MainActor in
   try await qaWait(owner,"window.__responses.some(p=>p.id==='qa-cache')")
   qaCheck((try await qaJS(owner,"window.__responses.find(p=>p.id==='qa-cache').diskReads") as? Int)==reads,"successive native queries reuse unchanged decoded file content")
   qaCheck((try await qaJS(owner,"window.__progress.some(p=>p.phase==='searching'&&p.total===1006)") as? Bool)==true,"native scanning sends bounded progress updates")
-  owner.searchWorkspace(["id":"qa-stop","clientID":"qa-stop","query":"needle"]);owner.cancelWorkspaceSearch(["clientID":"qa-stop"])
+  // Keep the job queued until cancellation, even when all files are cached.
+  owner.workspaceSearchQueue.isSuspended=true
+  owner.searchWorkspace(["id":"qa-stop","clientID":"qa-stop","query":"needle"])
+  owner.cancelWorkspaceSearch(["clientID":"qa-stop"])
+  owner.workspaceSearchQueue.isSuspended=false
   try await qaWait(owner,"window.__responses.some(p=>p.id==='qa-stop')")
   qaCheck((try await qaJS(owner,"window.__responses.find(p=>p.id==='qa-stop').stopped===true&&window.__responses.find(p=>p.id==='qa-stop').hasMore===true") as? Bool)==true,"cancel is accepted before queued search work starts")
   owner.searchWorkspace(["id":"qa-stale","clientID":"qa-stale","query":"needle","sessionID":"unrelated"])

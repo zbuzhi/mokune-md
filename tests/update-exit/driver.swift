@@ -37,7 +37,21 @@ func updateHarnessReady(_ owner:AppDelegate){qaOwner=owner;Task{@MainActor in
         qaCheck(a.dirty,"real editor insertion marks the document unsaved before installation")
         qaExpected=(try? await owner.webView.evaluateJavaScript("window.mokune.snapshot().raw")) as? String ?? ""
     }
-    if qaScenario=="diskfail"{try? FileManager.default.removeItem(at:qaRoot);try? Data("blocking file".utf8).write(to:qaRoot)}
+    if qaScenario=="diskfail"{
+        // The scheduled checkpoint can recreate this directory between removal
+        // and replacement. Set up the fault on the same queue as the writer.
+        let blocker=Data("blocking file".utf8)
+        do {
+            try owner.sessionIO.sync {
+                try FileManager.default.removeItem(at:qaRoot)
+                try blocker.write(to:qaRoot,options:.withoutOverwriting)
+            }
+        } catch {
+            qaCheck(false,"failed to set up the disk fault: \(error)")
+        }
+        qaCheck(owner.sessionURL.deletingLastPathComponent().path==qaRoot.path && (try? Data(contentsOf:qaRoot))==blocker,
+                "session directory is blocked before quitting")
+    }
     qaCheck(owner.applicationShouldTerminate(NSApp) == .terminateLater,"updater termination is deferred until editor and unsaved-document checks complete")
 }}
 let app=NSApplication.shared

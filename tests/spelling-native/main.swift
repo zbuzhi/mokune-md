@@ -6,7 +6,12 @@ func check(_ value:Bool,_ message:String){if !value{fputs("FAIL: \(message)\n",s
 let prepared=LocalSpellingChecker.prepare(["hello","hello","中文","a","x/y","speling",String(repeating:"a",count:65),"can't","naïve"])
 check(prepared.words.map{$0.word}==["hello","speling","can't","naïve"],"word limits, deduplication and Latin-only sanitization")
 check(prepared.words[1].range.location==10&&prepared.text=="the hello speling can't naïve.","UTF-16 offsets remain stable in the bounded request")
-let many=(0..<350).map{index in "zzzzspeling"+String(UnicodeScalar(97+(index/26)%26)!)+String(UnicodeScalar(97+index%26)!)}
+let letters=Array("abcdefghijklmnopqrstuvwxyz")
+let many=(0..<350).map{index in
+    let first=letters[index / letters.count]
+    let second=letters[index % letters.count]
+    return "zzzzspeling\(first)\(second)"
+}
 let bounded=LocalSpellingChecker.prepare(many)
 check(bounded.words.count==300&&bounded.truncated,"large requests stop at 300 unique words with an explicit bound")
 check(LocalSpellingChecker.language("en_US",available:["en","en_GB"])=="en"&&LocalSpellingChecker.language("bogus",available:["en"])==nil,"English default maps to the installed dictionary and invalid languages are explicit")
