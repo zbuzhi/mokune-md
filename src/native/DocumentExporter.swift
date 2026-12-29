@@ -88,11 +88,11 @@ final class PDFRenderer: NSObject, WKNavigationDelegate {
           'img,.export-diagram svg{max-height:'+Math.max(100,pageHeight-74)+'px!important}'+
           'pre{white-space:pre-wrap!important}th,td{overflow-wrap:break-word}th{word-break:keep-all}'+
           'figure.document-image{max-height:none}';
-        // In Quartz PDFs some PingFang glyphs map to radical code points on copy.
-        // Limit the alternate system font to Han characters in the PDF only.
+        // WebKit maps some Han glyphs to radical code points on PDF copy.
+        // Prefer local Hiragino Sans GB for Han text only, with the theme as fallback.
         style.textContent+=`
-          @font-face{font-family:MokuneHan;src:local("STXihei"),local("STHeiti");font-weight:400;unicode-range:U+3400-9FFF,U+F900-FAFF}
-          @font-face{font-family:MokuneHan;src:local("STHeiti");font-weight:700;unicode-range:U+3400-9FFF,U+F900-FAFF}
+          @font-face{font-family:MokuneHan;src:local("HiraginoSansGB-W3");font-weight:400;unicode-range:U+3400-9FFF,U+F900-FAFF}
+          @font-face{font-family:MokuneHan;src:local("HiraginoSansGB-W6");font-weight:700;unicode-range:U+3400-9FFF,U+F900-FAFF}
           body{font-family:MokuneHan,var(--body-font,system-ui)}
           h1,h2,h3,h4,h5,h6{font-family:MokuneHan,var(--heading-font,system-ui)}
           pre,code{font-family:MokuneHan,ui-monospace,"SF Mono",Menlo,monospace}
@@ -371,14 +371,9 @@ final class PDFRenderer: NSObject, WKNavigationDelegate {
         let size:CGFloat=8.5
         let attributes:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:size),.foregroundColor:color]
         func line(_ value:String)->CTLine{CTLineCreateWithAttributedString(NSAttributedString(string:value,attributes:attributes))}
-        let heading=NSMutableAttributedString(string:title,attributes:attributes)
-        if let chinese=NSFont(name:"STXihei",size:size) ?? NSFont(name:"STHeiti",size:size){
-            let text=title as NSString
-            for i in 0..<text.length where (0x3400...0x9fff).contains(text.character(at:i)){
-                heading.addAttribute(.font,value:chinese,range:NSRange(location:i,length:1))
-            }
-        }
-        let titleLine=CTLineCreateWithAttributedString(heading),width=Double(paper.width-2*margin)
+        // Use Core Text's system cascade. Looking up optional fonts by name can
+        // block the main thread in a macOS font download prompt during preview.
+        let titleLine=line(title),width=Double(paper.width-2*margin)
         let header=CTLineCreateTruncatedLine(titleLine,width,.end,line("…")) ?? titleLine
         let footer=line("\(page) / \(total)")
         context.saveGState()

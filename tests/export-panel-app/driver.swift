@@ -54,7 +54,9 @@ func hasPreviewMargins(_ source:String)->Bool{
   let markdown="""
   <!-- pagebreak -->
 
-  # 采购清单
+  # 采购清单文稿
+
+  中文行文与页面
 
   [查看附录](#appendix) · [资料索引](https://example.com/inventory)
 
@@ -103,7 +105,11 @@ func hasPreviewMargins(_ source:String)->Bool{
   let cached=try Data(contentsOf:original)
   qaCheck(owner.exportJob?.phase == .previewing && owner.exportJob?.prepared?.layout.useEditorWidth==false,"a full paper-width PDF exists before choosing a destination")
   let links=pdf.page(at:0)?.annotations ?? []
-  qaCheck(pdf.page(at:0)?.string?.contains("资料索引")==true && pdf.page(at:1)?.string?.contains("物料批次")==true,"Chinese PDF text remains searchable")
+  let first=pdf.page(at:0)?.string ?? ""
+  qaCheck(first.contains("资料索引") && pdf.page(at:1)?.string?.contains("物料批次")==true,"Chinese PDF text remains searchable")
+  qaCheck(first.contains("打印验收") && first.contains("采购清单文稿") && first.contains("中文行文与页面"),
+          "running title, heading and body copy as the original Chinese characters")
+  qaCheck(!pdf.findString("中文行文与页面",withOptions:[]).isEmpty,"PDFKit finds Chinese words without radical substitutions")
   qaCheck(links.contains{($0.action as? PDFActionURL)?.url?.host == "example.com"},"PDF external link has a clickable URL annotation")
   qaCheck(links.contains{($0.destination ?? ($0.action as? PDFActionGoTo)?.destination)?.page === pdf.page(at:pdf.pageCount-1)},"internal link navigates to the last heading")
   qaCheck(pdf.outlineRoot?.child(at:0)?.numberOfChildren==2,"nested heading bookmarks are available in PDFKit")
