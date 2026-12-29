@@ -35,10 +35,12 @@ try{
  const notices=path.join(destination,'third-party-materials');await mkdir(notices);
  for(const file of ['LICENSE','NOTICE','THIRD_PARTY_NOTICES.md','SOURCE_AVAILABILITY.md'])await copyFile(file,path.join(notices,file));
  await copyFile('legal/sbom.cdx.json',path.join(notices,'sbom.cdx.json'));
- const noticeZip=path.join(destination,`mokune-md-${pkg.version}-third-party-materials.zip`);execFileSync('ditto',['-c','-k','--keepParent',notices,noticeZip]);
+ // Portable source and notice archives don't need AppleDouble metadata.
+ const zipMaterials=(folder,archive)=>execFileSync('ditto',['-c','-k','--norsrc','--noextattr','--noqtn','--keepParent',folder,archive]);
+ const noticeZip=path.join(destination,`mokune-md-${pkg.version}-third-party-materials.zip`);zipMaterials(notices,noticeZip);
  const java=JSON.parse(await readFile('legal/elk-java-components.json','utf8')),elk=JSON.parse(await readFile('legal/elk-source.json','utf8')),sourceRoot='.build/license-evidence/elk-java';
  for(const file of [...java.sourceArtifacts,...java.components,{file:elk.archiveFile,sha256:elk.archiveSHA256}])if(digest(await readFile(path.join(sourceRoot,file.file)))!==file.sha256)throw Error(`Source materials missing or changed: ${file.file}`);
- const sourceZip=path.join(destination,`mokune-md-${pkg.version}-third-party-sources.zip`);execFileSync('ditto',['-c','-k','--keepParent',sourceRoot,sourceZip]);
+ const sourceZip=path.join(destination,`mokune-md-${pkg.version}-third-party-sources.zip`);zipMaterials(sourceRoot,sourceZip);
  const manifest={version:pkg.version,build:build.build,architecture:'universal',sourceCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),published:false,officialSigning:official,binaryEvidence:evidence,legalReview:JSON.parse(await readFile('output/license-audit.json','utf8')),artifacts:[zip,dmg,noticeZip,sourceZip].map(p=>path.basename(p))};
  await writeFile(path.join(destination,'package-report.json'),JSON.stringify(manifest,null,2)+'\n');
  const files=[zip,dmg,noticeZip,sourceZip];await writeFile(path.join(destination,'SHA256SUMS.txt'),(await Promise.all(files.map(async p=>`${digest(await readFile(p))}  ${path.basename(p)}`))).join('\n')+'\n');

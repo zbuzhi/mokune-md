@@ -45,12 +45,19 @@ try{
   window.mokune.receive({...window.__held.at(-1),rootPath,items:[{name,path:first},{name,path:second}]});
  });
  await page.setViewportSize({width:740,height:620});await options.nth(1).waitFor();
- assert.deepEqual(await options.locator('span:not(.utility-result-badge)').allTextContents(),['…/甲组/归档','…/乙组/归档']);
- assert.equal(await options.first().locator('.utility-result-badge').count(),0);
- assert.equal(await options.nth(1).locator('.utility-result-badge').textContent(),'已打开');
- assert.equal(await options.nth(1).getAttribute('title'),'共同目录/乙组/归档/项目笔记.md');
+ // Quick open follows the browser's collation, which can differ from Node's.
+ const groups=await page.evaluate(()=>['甲组','乙组'].sort(new Intl.Collator().compare));
+ assert.deepEqual(await options.locator('span:not(.utility-result-badge)').allTextContents(),groups.map(group=>'…/'+group+'/归档'));
+ for(const [index,group] of groups.entries()){
+  const row=options.nth(index);
+  assert.equal(await row.getAttribute('title'),'共同目录/'+group+'/归档/项目笔记.md');
+  assert.deepEqual(await row.locator('.utility-result-badge').allTextContents(),group==='乙组'?['已打开']:[]);
+ }
  assert.equal(await palette.evaluate(dialog=>dialog.scrollWidth<=dialog.clientWidth),true);
- await input.press('ArrowDown');await input.press('Enter');await palette.waitFor({state:'hidden'});
+ await input.press('ArrowDown');
+ assert.equal(await options.nth(1).getAttribute('aria-selected'),'true');
+ if(groups[0]==='乙组')await input.press('ArrowUp');
+ await input.press('Enter');await palette.waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>window.__messages.findLast(m=>m.command==='openWorkspaceFile').path),'共同目录/乙组/归档/项目笔记.md');
  await page.setViewportSize({width:1280,height:900});
  checks.push('duplicate names show distinct directory context and an exact open-tab indication in a narrow picker');
