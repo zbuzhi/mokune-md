@@ -138,11 +138,15 @@ class TablePreview extends WidgetType {
     const model=tableModel(this.text,this.from),container=document.createElement('section');
     container.className='md-table-preview';container.contentEditable='false';container.setAttribute('aria-label','表格即时预览');container.dataset.tableFrom=this.from;
     const table=document.createElement('table'),head=document.createElement('thead'),body=document.createElement('tbody');
+    const shortColumns=new Set();
     const row=(cells,heading,rowIndex)=>{
       const tr=document.createElement('tr');cells.forEach((cell,i)=>{
         const td=document.createElement(heading?'th':'td');
         td.style.textAlign=model.align[i]||'left';
-        if(/^[a-zA-Z0-9.+%-]{4,8}$/.test(cell.text))td.className='short-token';
+        if(/^[a-zA-Z0-9.+%-]{4,8}$/.test(cell.text)){
+          td.className='short-token';
+          shortColumns.add(i);
+        }
         const content=document.createElement('span');content.className='cell-display';inline(content,cell.text,view);td.append(content);
         const editCell=button('',()=>visualTools.cell?.(view,this.from,rowIndex,i,td));editCell.innerHTML='<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4 13l-1 4 4-1L16 7l-3-3zM11 6l3 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';editCell.className='cell-edit-button';editCell.setAttribute('aria-label',`编辑${heading?'表头':`第 ${rowIndex} 行`}第 ${i+1} 列`);editCell.disabled=this.readOnly;td.append(editCell);
         td.setAttribute('aria-selected','false');td.dataset.row=rowIndex;td.dataset.column=i;td.tabIndex=0;td.title='点击编辑 · 拖选或 ⇧方向键扩选 · 右键或 ⇧F10 打开菜单 · ⌥点击源码';
@@ -157,6 +161,7 @@ class TablePreview extends WidgetType {
       });return tr;
     };
     head.append(row(model.header,true,0));model.rows.forEach((cells,index)=>body.append(row(cells,false,index+1)));table.append(head,body);container.append(table);
+    if(shortColumns.size)table.style.setProperty('--short-columns',shortColumns.size);
     formatTable(table);
     attachTableSelection(container,view,this.from,visualTools);return container;
   }

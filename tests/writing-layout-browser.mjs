@@ -106,6 +106,22 @@ try{
  }
  assert.equal((await snapshot()).raw,table);
  checks.push('eight columns fit without horizontal scrolling, preserving identifiers, alignments and short words');
+ await page.setViewportSize({width:460,height:1100});await settle();
+ const preview=page.locator('.md-table-preview');
+ const wideFont=await preview.evaluate(root=>{
+  const table=root.querySelector('table'),range=document.createRange();
+  table.style.fontFamily='monospace';
+  range.selectNodeContents(table.rows[1].cells[1].querySelector('.cell-display'));
+  return [range.getClientRects().length,table.offsetWidth<=root.clientWidth+1];
+ });
+ assert.deepEqual(wideFont,[1,true],'a wider font can use spare space without breaking String');
+ const dense=table.replace('String | 12 | 是 | 系统 | 仓库 | 启用 | 编号来自生产线',
+  'String | 1200 | True | User | Import | Active | Notes').replace('\x60DATE\x60','Date');
+ await load(dense);
+ assert.ok(await preview.evaluate(root=>root.querySelector('table').offsetWidth<=root.clientWidth+1),
+  'space reserved for short words cannot exceed the writing column');
+ assert.equal((await snapshot()).raw,dense);
+ checks.push('wide fonts and competing short fields share the available width');
  assert.deepEqual(errors,[]);
  await writeFile('output/writing-layout-browser.json',JSON.stringify({checks,errors},null,2));
  console.log('Writing layout checks passed: '+checks.length);

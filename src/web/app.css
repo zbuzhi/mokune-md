@@ -8,6 +8,7 @@
 .md-table-preview table{
   --slot:calc(100cqi / var(--column-count));
   --cell-inset:clamp(2px,calc(var(--slot) * .14 - 4px),13px);
+  --header-min:min(calc(2.1em + 2 * var(--cell-inset)),var(--slot) * .93);
   width:100%;
   border-collapse:collapse;
   font:400 clamp(13px,calc(10px + var(--slot) * .06),clamp(14px,var(--font-size) * .9,18px))/1.55 var(--body-font);
@@ -24,11 +25,13 @@
   text-wrap-style:pretty;
 }
 .md-table-preview .short-token{
-  min-width:min(calc(3.25em + 2 * var(--cell-inset)),var(--slot) * .99);
+  /* Share only the space left after allowing for every column's heading. */
+  --spare:calc(99cqi - var(--column-count) * var(--header-min));
+  min-width:min(calc(6.25ch + 2 * var(--cell-inset)),calc(var(--header-min) + var(--spare) / var(--short-columns)));
 }
 .md-table-preview td:has(> .cell-display > code:only-child){text-wrap-style:balance}
 .md-table-preview th{
-  min-width:min(calc(2.1em + 2 * var(--cell-inset)),var(--slot) * .93);
+  min-width:var(--header-min);
   font-weight:600;
   background:var(--surface);
   text-wrap-style:balance;
