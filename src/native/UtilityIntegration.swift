@@ -28,6 +28,9 @@ extension AppDelegate {
     @objc func copyCurrentLine(){
         if ready && !composing && !modalBusy {send(["type":"shortcutCommand","commandID":"copyCurrentLine"])}
     }
+    @objc func duplicateLinesUp(){
+        if ready && !composing && !modalBusy {send(["type":"shortcutCommand","commandID":"duplicateLinesUp"])}
+    }
     @objc func duplicateLinesDown(){
         if ready && !composing && !modalBusy {send(["type":"shortcutCommand","commandID":"duplicateLinesDown"])}
     }

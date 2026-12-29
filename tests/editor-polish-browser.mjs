@@ -23,9 +23,17 @@ try{
   const button=document.querySelector('.code-language-bar button[aria-expanded=true]');
   const bar=button.parentElement, first=bar.nextElementSibling;
   const a=button.getBoundingClientRect(), b=panel.getBoundingClientRect();
-  return {near:Math.min(Math.abs(b.top-a.bottom),Math.abs(a.top-b.bottom))<=6,right:Math.abs(b.right-a.right)<=8,modal:panel.matches(':modal'),joined:first?.classList.contains('md-code-first')&&getComputedStyle(first).borderTopLeftRadius==='0px'&&getComputedStyle(bar).borderBottomLeftRadius==='0px'&&getComputedStyle(first).backgroundColor===getComputedStyle(bar).backgroundColor};
+  const top=first.getBoundingClientRect(), body=first.nextElementSibling.getBoundingClientRect();
+  const bottom=first.nextElementSibling.nextElementSibling.getBoundingClientRect();
+  return {
+   near:Math.min(Math.abs(b.top-a.bottom),Math.abs(a.top-b.bottom))<=6,
+   right:Math.abs(b.right-a.right)<=8,
+   modal:panel.matches(':modal'),
+   compact:bar.offsetHeight===0&&a.top>=top.top&&a.bottom<=top.bottom&&body.top-top.top<=25&&bottom.height<=16,
+   rounded:Number.parseFloat(getComputedStyle(first).borderTopLeftRadius)>0
+  };
  });
- assert.deepEqual(position,{near:true,right:true,modal:false,joined:true});
+ assert.deepEqual(position,{near:true,right:true,modal:false,compact:true,rounded:true});
  await languageInput.press('Escape');assert.equal(await languagePanel.isVisible(),false);
  assert.equal(await languageButton.evaluate(button=>button===document.activeElement),true);
  await languageButton.press('Enter');
@@ -34,7 +42,16 @@ try{
  await languageInput.press('Enter');
  assert.ok((await snap()).raw.includes('```java'));
  await action('undo');assert.equal((await snap()).raw,raw);
- checks.push('code toolbar joins its block and the anchored language menu supports keyboard search, Escape, and undo');
+ const codeLine=page.locator('.md-code').filter({hasText:'const x=1;'});
+ await codeLine.click({position:{x:38,y:10}});
+ await page.keyboard.press('End');
+ await page.keyboard.press('Shift+Home');
+ const codeSelection=await snap(),{anchor,head}=codeSelection.selection.ranges[codeSelection.selection.main];
+ assert.equal(codeSelection.text.slice(Math.min(anchor,head),Math.max(anchor,head)),'const x=1;');
+ await page.keyboard.insertText('const x=2;');
+ assert.ok((await snap()).raw.includes('const x=2;'));
+ await action('undo');assert.equal((await snap()).raw,raw);
+ checks.push('compact fence lines keep the language menu anchored and support code selection, editing, and byte-exact undo');
  await page.locator('[data-kind=mermaid] svg').waitFor({timeout:20000});await page.locator('[data-kind=mermaid] svg').click();assert.equal(await viewer.isVisible(),true);assert.ok((await viewer.textContent()).includes('Mermaid'));await page.keyboard.press('Escape');checks.push('Mermaid opens the same zoomable vector viewer');
  await page.evaluate(()=>window.__messages=[]);await action('exportHTML');await page.waitForFunction(()=>window.__messages.some(m=>m.command==='writeExport'));const exported=await page.evaluate(()=>window.__messages.find(m=>m.command==='writeExport').html);assert.ok(exported.includes('<hr'));assert.ok(exported.includes('HTML 内容'));assert.ok(!exported.includes('window.__bad'));assert.ok(exported.includes('示例链接'));assert.ok(exported.includes('data:image/'));await mkdir('output/html',{recursive:true});await writeFile('output/html/mokune-polish.html',exported);checks.push('HTML export matches HR, links, HTML, Mermaid, tables and embedded images');
  await load(Array.from({length:60},(_,i)=>'# 标题 '+i+'\n\n正文 '+i+'\n').join('\n'));await page.waitForTimeout(250);const rail=page.locator('#floating-outline'),mini=page.locator('#outline-mini');await mini.hover();await page.locator('#outline-panel').waitFor({state:'visible'});const geometry=await page.evaluate(()=>{const editor=document.querySelector('#editor').getBoundingClientRect(),cm=document.querySelector('.cm-editor').getBoundingClientRect(),rail=document.querySelector('#floating-outline').getBoundingClientRect(),panel=document.querySelector('#outline-panel').getBoundingClientRect();return {reserved:cm.right<=rail.left,top:(panel.top-editor.top)/editor.height,bottom:(editor.bottom-panel.bottom)/editor.height};});assert.ok(geometry.reserved);assert.ok(Math.abs(geometry.top-.03)<.005&&Math.abs(geometry.bottom-.03)<.005);await page.locator('#outline-pin').click();assert.ok(await page.evaluate(()=>document.querySelector('.cm-editor').getBoundingClientRect().right<=document.querySelector('#outline-panel').getBoundingClientRect().left));await page.locator('#outline-close').click();assert.equal(await page.locator('#editor').getAttribute('data-outline-pinned'),'false');checks.push('outline has a non-overlapping rail, pinned body clearance and 3% vertical clearance');

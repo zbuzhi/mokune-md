@@ -29,8 +29,8 @@ const searchEntrySelection=StateField.define({
 });
 export const restoreSearchSelection=[searchEntrySelection,searchScope,keymap.of([
  {key:'Mod-Shift-l',scope:'editor search-panel',run:view=>{
-  if(!view.state.field(searchScope))return false;
-  if(getSearchQuery(view.state).valid)selectMatches(view);
+  if(!searchPanelOpen(view.state))return false;
+  if(getSearchQuery(view.state).valid&&selectMatches(view))view.focus();
   return true;
  }}
 ]),EditorState.transactionFilter.of(tr=>{

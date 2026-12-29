@@ -34,7 +34,7 @@ export const textSelectionLayer = layer({
    const walker = document.createTreeWalker(line, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
      if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-     return node.getAttribute('contenteditable') === 'false' || node.classList.contains('md-marker')
+     return node.getAttribute('contenteditable') === 'false' || node.matches('.md-marker, .md-code-selection')
       ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
     }
    });

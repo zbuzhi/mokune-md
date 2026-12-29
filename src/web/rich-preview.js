@@ -1,3 +1,6 @@
+import {wordAt} from './word-navigation.js';
+import {isPageBreak} from './export-layout.mjs';
+import {chineseLabelPlugin} from './chinese-label-emphasis.mjs';
 import MarkdownIt from 'markdown-it';
 import {StateField,StateEffect,EditorSelection} from '@codemirror/state';
 import {Decoration,EditorView,WidgetType,ViewPlugin} from '@codemirror/view';
@@ -10,7 +13,7 @@ import {imageLocation} from './preview-model.mjs';
 const pointerLockEffect=StateEffect.define();
 const pointerLock=StateField.define({create:()=>false,update(value,tr){for(const effect of tr.effects)if(effect.is(pointerLockEffect))value=effect.value;return value;}});
 let tools={};export function configureRichPreview(value){tools=value;}
-const parser=new MarkdownIt({html:true,linkify:true});parser.renderer.rules.html_inline=(tokens,i)=>safeInlineHTML(tokens[i].content);parser.renderer.rules.html_block=(tokens,i)=>safeHTML(tokens[i].content);
+const parser=new MarkdownIt({html:true,linkify:true}).use(chineseLabelPlugin);parser.renderer.rules.html_inline=(tokens,i)=>safeInlineHTML(tokens[i].content);parser.renderer.rules.html_block=(tokens,i)=>safeHTML(tokens[i].content);
 parser.linkify.set({fuzzyLink:true});
 class RichWidget extends WidgetType{
  constructor(source,kind,from,assets,reference){super();Object.assign(this,{source,kind,from,assets,reference});}
@@ -18,6 +21,15 @@ class RichWidget extends WidgetType{
  toDOM(view){
   const root=document.createElement(this.kind==='link'?'span':'section');root.className='md-rich-preview md-rich-'+this.kind;root.contentEditable='false';
   if(this.kind==='hr'){root.setAttribute('aria-label','分隔线');root.append(document.createElement('hr'));return root;}
+  if(this.kind==='page-break'){
+   const marker=document.createElement('button');
+   marker.type='button';marker.textContent='分页符';marker.title='查看分页符源码';
+   marker.onclick=()=>{
+    if(isComposing(view))return;
+    view.dispatch({selection:EditorSelection.cursor(this.from),scrollIntoView:true});view.focus();
+   };
+   root.append(marker);return root;
+  }
   const content=document.createElement(this.kind==='link'?'span':'div');content.innerHTML=this.kind==='html'?safeHTML(this.source):parser.renderInline(this.source);root.append(content);
   if(this.kind==='link'&&!content.querySelector('a')&&this.reference&&parser.validateLink(this.reference)){const a=document.createElement('a');a.href=this.reference;const label=this.source.match(/^\[([^\]]*)\]/)?.[1]||this.source;content.replaceChildren(a);a.innerHTML=parser.renderInline(label);}
   for(const a of root.querySelectorAll('a'))a.onclick=event=>{event.preventDefault();event.stopPropagation();if(isComposing(view))return;if(event.altKey)tools.edit?.(this.from);else tools.link?.(a.getAttribute('href'));};
@@ -51,6 +63,11 @@ function build(state){
    }
   }
   let kind=node.name==='HorizontalRule'?'hr':node.name==='HTMLBlock'?'html':node.name==='Link'||node.name==='Autolink'?'link':null;
+  if(node.name==='CommentBlock'&&node.node.parent?.name==='Document'&&isPageBreak(state.sliceDoc(node.from,node.to))){
+   const cursor=state.selection.main;
+   if(cursor.empty&&cursor.head>=node.from&&cursor.head<=node.to)return false;
+   kind='page-break';
+  }
 
   if(node.name==='HTMLTag'){const cursor=state.selection.main;if(!cursor.empty||cursor.head<node.from||cursor.head>node.to)ranges.push(Decoration.replace({}).range(node.from,node.to));return false;}
   if(kind==='link'){
@@ -72,7 +89,7 @@ function build(state){
   ranges.push(Decoration.replace({widget,block:kind!=='link'}).range(node.from,node.to));return false;
  }});return Decoration.set(ranges,true);
 }
-function editingSpan(state){const cursor=state.selection.main;if(!cursor.empty)return '';for(const bias of [1,-1]){let node=syntaxTree(state).resolveInner(cursor.head,bias);while(node){if(['Link','Autolink','HTMLTag'].includes(node.name))return node.from+':'+node.to;node=node.parent;}}return '';}
+function editingSpan(state){const cursor=state.selection.main;if(!cursor.empty)return '';for(const bias of [1,-1]){let node=syntaxTree(state).resolveInner(cursor.head,bias);while(node){if(['Link','Autolink','HTMLTag','CommentBlock'].includes(node.name))return node.from+':'+node.to;node=node.parent;}}return '';}
 const richDecorations=StateField.define({create:build,update(value,tr){if(tr.state.field(compositionState,false)||tr.state.field(pointerLock))return value.map(tr.changes);if(tr.docChanged||tr.selection&&editingSpan(tr.startState)!==editingSpan(tr.state)||syntaxTree(tr.startState)!==syntaxTree(tr.state)||tr.effects.some(e=>e.is(setComposing)||e.is(setImageBase)||e.is(allowRemote)||e.is(pointerLockEffect)))return build(tr.state);return value.map(tr.changes);},provide:field=>EditorView.decorations.from(field)});
 // Resolve visible text against the browser's current DOM, rather than the
 // editor's height estimates. Large image widgets may have changed height since
@@ -86,30 +103,9 @@ function textAtPoint(view,event){
  if(!node||!view.contentDOM.contains(node)||(node.nodeType===3?node.parentElement:node).closest?.('.cm-line')!==line)return null;
  try{return view.posAtDOM(node,offset);}catch{return null;}
 }
-const chineseWords = typeof Intl.Segmenter === 'function'
- ? new Intl.Segmenter('zh', {granularity:'word'}) : null;
-const han = /\p{Script=Han}/u;
-
-function wordAtPoint(view, pos, event) {
- const hit = view.posAndSideAtCoords({x:event.clientX,y:event.clientY},false);
- const at = hit?.pos === pos && hit.assoc < 0 ? pos - 1 : pos;
- const line = view.state.doc.lineAt(pos);
- if(chineseWords && at >= line.from && at < line.to && han.test(line.text[at-line.from])) {
-  const word = chineseWords.segment(line.text).containing(at-line.from);
-  if(word?.isWordLike)return EditorSelection.range(line.from+word.index,line.from+word.index+word.segment.length);
- }
- const offset=at-line.from;
- const from=Math.max(0,offset-160),to=Math.min(line.length,offset+161);
- const text=line.text.slice(from,to);
- for(const match of text.matchAll(/[A-Za-z0-9]+(?:[_-]+[A-Za-z0-9]+)+/g)){
-  const start=from+match.index,end=start+match[0].length;
-  if(offset<start||offset>=end)continue;
-  // Do not join across source punctuation or return a cropped token.
-  if(start===from&&from&&/[A-Za-z0-9_-]/.test(line.text[from-1])||
-     end===to&&to<line.length&&/[A-Za-z0-9_-]/.test(line.text[to]))break;
-  return EditorSelection.range(line.from+start,line.from+end);
- }
- return view.state.wordAt(at);
+function wordAtPoint(view,pos,event){
+ const hit=view.posAndSideAtCoords({x:event.clientX,y:event.clientY},false);
+ return wordAt(view.state,pos,hit?.pos===pos&&hit.assoc<0?-1:1);
 }
 
 export const visibleTextSelection=EditorView.mouseSelectionStyle.of((view,event)=>{

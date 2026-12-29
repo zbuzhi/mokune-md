@@ -13,7 +13,7 @@ for _ in {1..40}; do
   sleep 0.2
 done
 [[ "$READY" == 1 ]] || { echo 'Local test server failed to start.' >&2; exit 1; }
-for TEST in browser-smoke markdown-coverage scientific extensions export callouts scientific-cache table-range tabs text-selection selection-transitions workspace workspace-search library-search workspace-replacement interface-polish command-discovery writing-preferences spelling-ui export-panel; do
+for TEST in browser-smoke markdown-coverage scientific extensions export callouts scientific-cache writing-layout table-range tabs text-selection selection-transitions workspace workspace-search library-search workspace-replacement interface-polish command-discovery writing-preferences spelling-ui export-panel pdf-preview; do
   if [[ "$TEST" == browser-smoke ]]; then node tests/browser-smoke.mjs; else node "tests/$TEST-browser.mjs"; fi
 done
 node tests/highlight-lifecycle-browser.mjs

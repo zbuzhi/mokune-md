@@ -3,21 +3,34 @@ import {isolateHistory} from '@codemirror/commands';
 
 function wrap(marker, close = marker) {
   return ({state, dispatch}) => {
-    dispatch(state.update(state.changeByRange(range => {
-      const selected = state.sliceDoc(range.from, range.to);
+    if(state.readOnly)return false;
+    const edit=state.changeByRange(range => {
+      let {from,to}=range;
+      const oriented=(a,b)=>range.anchor>range.head?EditorSelection.range(b,a):EditorSelection.range(a,b);
+      let selected = state.sliceDoc(from,to);
       const asterisk = marker === '*' || marker === '**';
+      // Markdown emphasis cannot open or close on whitespace. Leave any
+      // indentation, hard line breaks, and the next line outside the marks.
+      if(!range.empty&&(asterisk||marker==='~~')){
+        const text=selected.trim();
+        if(!text)return {range};
+        from+=selected.length-selected.trimStart().length;
+        to=from+text.length;
+        selected=text;
+      }
       const contains = (left,right) => marker === '*' ? left % 2 === 1 && right % 2 === 1 : left >= 2 && right >= 2;
       const run = (text, reverse = false) => {let n=0;while(n<text.length&&text[reverse?text.length-1-n:n]==='*')n++;return n;};
       const selectedMarked = selected.startsWith(marker) && selected.endsWith(close) && (!asterisk || contains(run(selected),run(selected,true)));
       if (selectedMarked && selected.length >= marker.length + close.length) {
-        return {changes:[{from:range.from,to:range.from+marker.length,insert:''},{from:range.to-close.length,to:range.to,insert:''}],range:EditorSelection.range(range.from,range.to-marker.length-close.length)};
+        return {changes:[{from,to:from+marker.length},{from:to-close.length,to}],range:oriented(from,to-marker.length-close.length)};
       }
-      const before=state.sliceDoc(Math.max(0,range.from-16),range.from),after=state.sliceDoc(range.to,Math.min(state.doc.length,range.to+16));
+      const before=state.sliceDoc(Math.max(0,from-16),from),after=state.sliceDoc(to,Math.min(state.doc.length,to+16));
       if (before.endsWith(marker) && after.startsWith(close) && (!asterisk || contains(run(before,true),run(after)))) {
-        return {changes:[{from:range.from-marker.length,to:range.from,insert:''},{from:range.to,to:range.to+close.length,insert:''}],range:EditorSelection.range(range.from-marker.length,range.to-marker.length)};
+        return {changes:[{from:from-marker.length,to:from},{from:to,to:to+close.length}],range:oriented(from-marker.length,to-marker.length)};
       }
-      return {changes:[{from:range.from,insert:marker},{from:range.to,insert:close}],range:EditorSelection.range(range.from+marker.length,range.to+marker.length)};
-    }), {userEvent:'input.format',annotations:isolateHistory.of('full'),scrollIntoView:true}));
+      return {changes:[{from,insert:marker},{from:to,insert:close}],range:oriented(from+marker.length,to+marker.length)};
+    });
+    if(!edit.changes.empty)dispatch(state.update(edit,{userEvent:'input.format',annotations:isolateHistory.of('full'),scrollIntoView:true}));
     return true;
   };
 }
@@ -58,8 +71,20 @@ function insertFootnote({state,dispatch}) {
 function insertRule({state,dispatch}) {
   const range=state.selection.main,insert='\n\n---\n\n';dispatch(state.update({changes:{from:range.from,to:range.to,insert},selection:{anchor:range.from+insert.length},userEvent:'input.format',annotations:isolateHistory.of('full'),scrollIntoView:true}));return true;
 }
+function insertPageBreak({state,dispatch}){
+  const change=state.changeByRange(range=>{
+    const at=range.from;
+    const before=state.sliceDoc(Math.max(0,at-2),at),after=state.sliceDoc(at,at+2);
+    const prefix=before?'\n'.repeat(2-before.match(/\n*$/)[0].length):'';
+    const suffix='\n'.repeat(2-after.match(/^\n*/)[0].length);
+    const insert=prefix+'<!-- pagebreak -->'+suffix;
+    return {changes:{from:at,insert},range:EditorSelection.range(range.anchor+insert.length,range.head+insert.length)};
+  });
+  dispatch(state.update(change,{userEvent:'input.format',annotations:isolateHistory.of('full'),scrollIntoView:true}));
+  return true;
+}
 export const formatCommands = {
-  footnote:insertFootnote,horizontalRule:insertRule,
+  footnote:insertFootnote,horizontalRule:insertRule,pageBreak:insertPageBreak,
   bold:wrap('**'),italic:wrap('*'),inlineCode:wrap('`'),strike:wrap('~~'),
   link:insertLink(),image:insertLink(true),codeBlock:wrap('```\n','\n```'),table:insertTable,
   paragraph:prefixLines('',/^#{1,6}\s+/u,false),

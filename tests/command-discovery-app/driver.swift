@@ -12,6 +12,16 @@ func searchHarnessReady(_ owner:AppDelegate){Task{@MainActor in
   qaCheck(helpEntry?.keyEquivalent=="/"&&helpEntry?.keyEquivalentModifierMask==[.command,.shift]&&help.items.contains{$0.title=="输入诊断…"},"native Help menu adds the guide shortcut and keeps input diagnostics")
   let root=qaRoot.appendingPathComponent("workspace");try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
   let document=DocumentSession(id:"guide-test");document.url=root.appendingPathComponent("guide.md");document.raw="\u{feff}# Guide\r\n\r\n中文 words  \r\n";document.baseline=Data(document.raw!.utf8);try document.baseline!.write(to:document.url!);owner.documents=[document];owner.workspace=WorkspaceDirectory(root:root);owner.activateDocument(document);await qaPause()
+  let lineMenu=menus.first{$0.title=="编辑"}?.items.first{$0.submenu?.title=="行操作"}?.submenu
+  guard let entries=lineMenu?.items, let insert=entries.first(where:{$0.representedObject as? String=="insertLineAbove"}) else { throw NSError(domain:"Missing line menu",code:1) }
+  qaCheck(entries.count==5 && entries.allSatisfy{$0.action == #selector(AppDelegate.performLineEdit(_:))},"five line commands are available in the native Edit menu")
+  _ = try await qaJS(owner,"window.mokune.receive({type:'action',action:'navigateLine',line:1,column:2});document.querySelector('.cm-content').focus()")
+  await qaPause()
+  qaCheck(owner.validateMenuItem(insert),"focused document enables the native line menu")
+  lineMenu?.performActionForItem(at:entries.firstIndex(of:insert)!)
+  try await qaWait(owner,"window.mokune.snapshot().text.startsWith('\\n# Guide')")
+  owner.undoAction()
+  try await qaWait(owner,"window.mokune.snapshot().text.startsWith('# Guide')")
   owner.showHelp();try await qaWait(owner,"document.querySelector('#help-guide').open")
   qaCheck((try await qaJS(owner,"document.querySelectorAll('#help-guide details').length") as? Int)==8,"native help action opens the built-in offline topics")
   owner.showCommands();try await qaWait(owner,"document.querySelector('#utility-panel').open&&!document.querySelector('#help-guide').open")
@@ -59,7 +69,7 @@ func searchHarnessReady(_ owner:AppDelegate){Task{@MainActor in
   owner.closeWindow();try await qaWait(owner,"!document.querySelector('#help-guide').open");owner.undoAction();try await qaWait(owner,"!window.mokune.snapshot().raw.includes('temporary-edit')")
   qaCheck((try await qaJS(owner,"window.mokune.snapshot().raw") as? String)==before&&owner.documents.count==1,"native Command-W closes the guide and document Undo remains available afterward")
   qaCheck(try Data(contentsOf:document.url!)==document.baseline!,"menus, searches and guidance leave disk bytes, BOM and mixed EOL untouched")
-  try JSONSerialization.data(withJSONObject:["passed":true,"engine":"AppKit / WKWebView","checks":15],options:.prettyPrinted).write(to:URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("output/command-discovery-app-checks.json"))
+  try JSONSerialization.data(withJSONObject:["passed":true,"engine":"AppKit / WKWebView","checks":17],options:.prettyPrinted).write(to:URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("output/command-discovery-app-checks.json"))
   UserDefaults(suiteName:"local.mokune.search-qa")?.removePersistentDomain(forName:"local.mokune.search-qa")
   print("Native command discovery integration passed");exit(0)
  }catch{fputs("Native command discovery QA failed: \(error)\n",stderr);exit(1)}

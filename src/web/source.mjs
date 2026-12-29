@@ -43,8 +43,17 @@ export function sourceExtensions(metadata) {
         if(end!==start || inserted.lines>1) edits.push({start,end,count:inserted.lines-1});
       });
       if(!edits.length) return value;
-      const eols=value.eols.slice();
-      for(const {start,end,count} of edits.reverse()) eols.splice(start,end-start,...Array(count).fill(value.preferred));
+      // Changes arrive in source order. Copy each unaffected run once, and
+      // never pass a whole paste as function arguments (WebKit has a limit).
+      const eols=new Array(tr.newDoc.lines-1);
+      let read=0,write=0;
+      for(const {start,end,count} of edits){
+        while(read<start)eols[write++]=value.eols[read++];
+        eols.fill(value.preferred,write,write+count);
+        write+=count;
+        read=end;
+      }
+      while(read<value.eols.length)eols[write++]=value.eols[read++];
       return {...value,eols};
     }
   });

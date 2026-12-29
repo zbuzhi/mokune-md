@@ -28,7 +28,8 @@ export function createActionMenu({button,getCommands,run,getView,canOpen}){
   const desired=root.scrollHeight+(root.offsetHeight-root.clientHeight);
   const below=viewportHeight-bottom-gap-edge,above=top-gap-edge;
   const flip=below<desired&&above>below;
-  root.style.right=Math.max(edge,(innerWidth-anchor.right)/scale)+'px';
+  const maxRight=innerWidth/scale-root.offsetWidth-edge;
+  root.style.right=Math.max(edge,Math.min(maxRight,(innerWidth-anchor.right)/scale))+'px';
   root.style.maxHeight=Math.max(0,flip?above:below)+'px';
   root.style.top=flip?'auto':bottom+gap+'px';
   root.style.bottom=flip?viewportHeight-top+gap+'px':'auto';

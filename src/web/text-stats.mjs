@@ -4,8 +4,26 @@ export function wordCount(text){
  return han+(text.replace(/\p{Script=Han}/gu,' ').match(/[\p{L}\p{N}_][\p{L}\p{N}_\p{M}]*/gu)||[]).length;
 }
 
+// CodeMirror shares unchanged Text nodes between revisions. Children meet
+// at line breaks, so a word never spans the boundary between two children.
+const counts=new WeakMap();
+export function documentWordCount(doc){
+ const cached=counts.get(doc);
+ if(cached!==undefined)return cached;
+ const count=doc.children
+  ?doc.children.reduce((total,child)=>total+documentWordCount(child),0)
+  :wordCount(doc.toString());
+ counts.set(doc,count);
+ return count;
+}
+
 export function selectionWordCount(state){
- return state.selection.ranges.reduce((count,range)=>count+(range.empty?0:wordCount(state.sliceDoc(range.from,range.to))),0);
+ return state.selection.ranges.reduce((count,range)=>{
+  if(range.empty)return count;
+  return count+(range.to-range.from>4096
+   ?documentWordCount(state.doc.slice(range.from,range.to))
+   :wordCount(state.sliceDoc(range.from,range.to)));
+ },0);
 }
 
 export function selectionStats(state){

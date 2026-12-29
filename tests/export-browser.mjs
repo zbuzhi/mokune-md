@@ -37,6 +37,18 @@ try {
  const rows=Array.from({length:38},(_,i)=>`<tr><td>CROW-${String(i).padStart(3,'0')}</td><td>${i===12?Array.from({length:52},(_,j)=>`TALL-${String(j).padStart(3,'0')} <strong>复杂单元格</strong>`).join('<br>'):'<strong>多行内容</strong><br>保留每个网格'}</td><td>完</td></tr>`).join('\n');
  await load(fixture+'\n\n## 复杂表格\n\n<table><thead><tr><th rowspan="2">GRID-ID</th><th colspan="2">GRID-BAND</th></tr><tr><th>GRID-TEXT<br>续行说明</th><th>GRID-END</th></tr></thead><tbody>'+rows+'</tbody></table>\n');
  await writeFile('.build/complex-table.html',await start('pdf'));
+ const pageBreak='\n\n<!-- pagebreak -->\n\n';
+ const taskRows=Array.from({length:42},(_,i)=>'- [ ] TASK'+(100+i)+' '+('每次交货时要检查包装完整性，按序记录物料编号。'.repeat(3))+' TAIL'+(100+i));
+ const codeRows=Array.from({length:64},(_,i)=>'LINE'+(100+i)+'   '+('measurement = inventory.quantity * unitPrice; '.repeat(3))+' END'+(100+i));
+ const proof=pageBreak+'# BEFORE'+pageBreak+pageBreak+'![图例](assets/preview.svg "CAPTION")'+pageBreak+
+  '## 核对清单\n\n'+taskRows.join('\n')+'\n\n## 参数明细\n\n~~~text\n'+codeRows.join('\n')+'\n~~~'+pageBreak+'# SIGNATURE'+pageBreak;
+ await load(proof);const paged=await start('pdf');
+ await writeFile('.build/print-layout.html',paged);await output.setContent(paged);
+ assert.equal(await output.locator('.document>.export-page-start').count(),3);
+ assert.equal(await output.locator('figure.document-image.export-page-start figcaption').textContent(),'CAPTION');
+ assert.equal(await output.locator('.task-marker').first().evaluate(el=>getComputedStyle(el).position),'absolute');
+ assert.equal((await snapshot()).raw,proof);
+ checks.push('manual breaks follow captioned figures, task markers stay in the gutter and source stays intact');
  const wrapSource='# 换行验证\n\n普通一行\n普通下一行  \n显式下一行 '+('自动折行时保留浏览体验 '.repeat(16));
  await load(wrapSource);
  async function updateWrap(value){

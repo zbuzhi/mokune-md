@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "application": {
     "name": "mokune-md",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "license": "MIT"
   },
   "lockSHA256": "f4d6f7a569ebe1bbfe1e7057652af133aeba4984e5817fffebaaabe86b0c6b41",
-  "packageManifestSHA256": "fbf6b97cbd6aa1e8c8efe85201b8499b1d335de65709a9719ebc4518f653596c",
-  "graphsSHA256": "5c587b73366a39b67e0cd784d0d7a1df98fae8394798f9c84b9b111eef476f5f",
+  "packageManifestSHA256": "e508bca2bd7349c835d58dd992bced3372cc815dd16d3884c0ae127870975ef5",
+  "graphsSHA256": "ea55895db3244c6550549f99f1664188c587f5ec45168d571dc9e3d488b0040b",
   "dependencies": [
     {
       "ref": "@braintree/sanitize-url@7.1.2",

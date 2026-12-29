@@ -1,3 +1,4 @@
+import {chineseLabelPlugin} from './chinese-label-emphasis.mjs';
 import MarkdownIt from 'markdown-it';
 import {imageAttributes,imageStyle,imageAttributePlugin,imageIssueMessage} from './image-properties.mjs';
 import {documentExtensions,extensionRanges} from './extended-markdown.mjs';
@@ -8,15 +9,53 @@ import {isComposing, compositionState, setComposing} from './composition.js';
 import {tableModel, imageLocation} from './preview-model.mjs';
 import {cellModel} from './visual-model.mjs';
 import {tableOperation} from './table-tools.mjs';
+import {formatTable} from './table-typography.js';
 import {copyTableTSV,tableColumnLabel} from './table-transfer.mjs';
 import {attachTableSelection,tableSelectionLifecycle} from './table-selection.js';
 import {isolateHistory} from '@codemirror/commands';
 
-let showTableTools,visualTools={};
-let tableMenu;
+let visualTools={},activeMenu;
+function showMenu(menu,view,event){
+ activeMenu?.close();
+ const target=event.currentTarget,keyboard=event.type==='keydown';
+ const rect=keyboard?target.getBoundingClientRect():null;
+ const x=keyboard?rect.left+8:event.clientX,y=keyboard?rect.bottom:event.clientY;
+ const controller=new AbortController(),{signal}=controller;
+ function close(){
+  controller.abort();menu.remove();
+  if(activeMenu?.close===close)activeMenu=null;
+ }
+ function outside(e){if(!menu.contains(e.target))close();}
+ activeMenu={target,close};
+ document.body.append(menu);
+ const bounds=menu.getBoundingClientRect();
+ menu.style.left=Math.max(8,Math.min(innerWidth-bounds.width-8,x))+'px';
+ menu.style.top=Math.max(8,Math.min(innerHeight-bounds.height-8,y))+'px';
+ document.addEventListener('pointerdown',outside,{signal,capture:true});
+ document.addEventListener('focusin',outside,{signal,capture:true});
+ document.addEventListener('wheel',outside,{signal,capture:true,passive:true});
+ window.addEventListener('blur',close,{signal});
+ window.addEventListener('resize',close,{signal});
+ menu.onkeydown=e=>{
+  if(e.isComposing||e.keyCode===229)return;
+  if(e.key==='Escape'){
+   e.preventDefault();e.stopPropagation();close();
+   if(target?.isConnected&&target.matches('th,td'))target.focus({preventScroll:true});
+   else view.focus();
+   return;
+  }
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+  e.preventDefault();e.stopPropagation();
+  const items=[...menu.querySelectorAll('button:not(:disabled)')],i=items.indexOf(document.activeElement);
+  const next=e.key==='Home'?0:e.key==='End'?items.length-1:(i+(e.key==='ArrowDown'?1:items.length-1))%items.length;
+  items[next]?.focus();
+ };
+ menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+ return close;
+}
 function contextMenu(view,position,row,column,event){
  event.preventDefault();event.stopPropagation();if(isComposing(view)||visualTools.finishInline?.()===false)return;
- tableMenu?.remove();const menu=document.createElement('div');tableMenu=menu;menu.className='table-context-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','表格行列操作');
+ const menu=document.createElement('div');menu.className='table-context-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','表格行列操作');
  const before=view.state.doc,model=cellModel(before.toString(),position,row,column);if(!model)return;const at=model.cell?.from??model.lineFrom;
  const selection=event.target.closest('.md-table-preview')?.__tableSelection;
  const bounds=selection?.contains(row,column)?selection.range():null;
@@ -24,8 +63,7 @@ function contextMenu(view,position,row,column,event){
  if(bounds)heading.textContent+=` · 选区 ${bounds.bottom-bounds.top+1} 行 × ${bounds.right-bounds.left+1} 列`;
  heading.title=heading.textContent;menu.append(heading);
  const actions=[['上方插入行','rowBefore'],['下方插入行','rowAfter'],['左侧插入列','columnBefore'],['右侧插入列','columnAfter'],['删除当前行','deleteRow'],['删除当前列','deleteColumn'],['当前列左对齐','left'],['当前列居中','center'],['当前列右对齐','right']];
- const close=()=>{menu.remove();if(tableMenu===menu)tableMenu=null;document.removeEventListener('pointerdown',outside,true);window.removeEventListener('blur',close);};const outside=e=>{if(!menu.contains(e.target))close();};
- for(const [title,operation] of actions){const item=button(title,()=>{if(view.state.doc!==before||view.state.readOnly||isComposing(view)){close();return;}try{const changes=tableOperation(before.toString(),at,operation,column);close();if(changes)view.dispatch({changes,annotations:isolateHistory.of('full')});view.focus();}catch(error){menu.querySelector('[role=status]').textContent=error.message;}});item.setAttribute('role','menuitem');item.disabled=view.state.readOnly||operation==='deleteRow'&&row===0||operation==='deleteColumn'&&model.width===1;menu.append(item);}
+ for(const [title,operation] of actions){const item=button(title,()=>{if(view.state.doc!==before||view.state.readOnly||isComposing(view)){close();return;}try{const changes=tableOperation(before.toString(),at,operation,column);close();if(changes)view.dispatch({changes,annotations:isolateHistory.of('full'),userEvent:'input.table.operation'});view.focus();}catch(error){menu.querySelector('[role=status]').textContent=error.message;}});item.setAttribute('role','menuitem');item.disabled=view.state.readOnly||operation==='deleteRow'&&row===0||operation==='deleteColumn'&&model.width===1;menu.append(item);}
  for(const [title,targetRow] of [['复制整行',row],['复制表格到 Excel / Numbers',null]]){
   const copy=button(title,async()=>{if(view.state.doc!==before||isComposing(view)){close();return;}try{const text=copyTableTSV(before.toString(),at,targetRow);if(text==null)throw new Error('未找到当前表格。');await visualTools.copyText?.(text,targetRow===null?undefined:'已复制整行，可粘贴到表格应用。');close();view.focus();}catch(error){if(menu.isConnected)status.textContent=error.message;}});
   copy.setAttribute('role','menuitem');menu.append(copy);
@@ -36,8 +74,8 @@ function contextMenu(view,position,row,column,event){
    const item=button(title,()=>{if(view.state.doc!==before||isComposing(view)){close();return;}if(operation==='copy')selection.copy();else selection.run(operation);close();});item.setAttribute('role','menuitem');item.disabled=operation!=='copy'&&(view.state.readOnly||operation==='deleteRows'&&bounds.top===0||operation==='deleteColumns'&&columns===model.width);menu.append(item);
   }
  }
- const status=document.createElement('p');status.setAttribute('role','status');menu.append(status);document.body.append(menu);const r=menu.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(innerWidth-r.width-8,event.clientX))+'px';menu.style.top=Math.max(8,Math.min(innerHeight-r.height-8,event.clientY))+'px';
- document.addEventListener('pointerdown',outside,true);window.addEventListener('blur',close,{once:true});menu.onkeydown=e=>{const items=[...menu.querySelectorAll('button:not(:disabled)')],i=items.indexOf(document.activeElement);if(e.key==='Escape'){e.preventDefault();close();view.focus();}if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();items[(i+(e.key==='ArrowDown'?1:items.length-1))%items.length]?.focus();}};menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+ const status=document.createElement('p');status.setAttribute('role','status');menu.append(status);
+ const close=showMenu(menu,view,event);
 }
 export function configureVisualTools(callbacks){visualTools=callbacks;}
 export function showImageFailure(view,image,location,frame,position){
@@ -61,7 +99,6 @@ export function showImageFailure(view,image,location,frame,position){
  }).catch(()=>{});
  if(failure.isConnected)view.requestMeasure();
 }
-export function configureTableTools(callback){showTableTools=callback;}
 export const setImageBase = StateEffect.define();
 export const allowRemote = StateEffect.define();
 const imageBase = StateField.define({create:()=>'',update:(value,tr)=>{for(const e of tr.effects)if(e.is(setImageBase))value=e.value;return value;}});
@@ -79,7 +116,7 @@ function button(label, action) {
   const el=document.createElement('button');el.type='button';el.textContent=label;
   el.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();action();});return el;
 }
-const inlineParser=new MarkdownIt({html:false,linkify:true,typographer:false}).use(imageAttributePlugin);
+const inlineParser=new MarkdownIt({html:false,linkify:true,typographer:false}).use(chineseLabelPlugin).use(imageAttributePlugin);
 inlineParser.linkify.set({fuzzyLink:true});
 function inline(parent,text,view) {
   const {imageBase:base,permissions}=previewAssets(view.state);
@@ -100,31 +137,40 @@ class TablePreview extends WidgetType {
   toDOM(view) {
     const model=tableModel(this.text,this.from),container=document.createElement('section');
     container.className='md-table-preview';container.contentEditable='false';container.setAttribute('aria-label','表格即时预览');container.dataset.tableFrom=this.from;
-    const scroller=document.createElement('div');scroller.className='preview-table-scroll';
     const table=document.createElement('table'),head=document.createElement('thead'),body=document.createElement('tbody');
     const row=(cells,heading,rowIndex)=>{
       const tr=document.createElement('tr');cells.forEach((cell,i)=>{
-        const td=document.createElement(heading?'th':'td');td.style.textAlign=model.align[i]||'left';const content=document.createElement('span');content.className='cell-display';inline(content,cell.text,view);td.append(content);
+        const td=document.createElement(heading?'th':'td');
+        td.style.textAlign=model.align[i]||'left';
+        if(/^[a-zA-Z0-9.+%-]{4,8}$/.test(cell.text))td.className='short-token';
+        const content=document.createElement('span');content.className='cell-display';inline(content,cell.text,view);td.append(content);
         const editCell=button('',()=>visualTools.cell?.(view,this.from,rowIndex,i,td));editCell.innerHTML='<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4 13l-1 4 4-1L16 7l-3-3zM11 6l3 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';editCell.className='cell-edit-button';editCell.setAttribute('aria-label',`编辑${heading?'表头':`第 ${rowIndex} 行`}第 ${i+1} 列`);editCell.disabled=this.readOnly;td.append(editCell);
-        td.dataset.row=rowIndex;td.dataset.column=i;td.tabIndex=0;td.title='点击编辑 · 拖拽选择区域 · ⇧点击或方向键扩选 · ⌥点击源码';
+        td.setAttribute('aria-selected','false');td.dataset.row=rowIndex;td.dataset.column=i;td.tabIndex=0;td.title='点击编辑 · 拖选或 ⇧方向键扩选 · 右键或 ⇧F10 打开菜单 · ⌥点击源码';
         
         td.addEventListener('click',event=>{if(event.target.closest('a,button'))return;event.preventDefault();if(event.altKey||this.readOnly)editSource(view,cell.from);else visualTools.inlineCell?.(view,this.from,rowIndex,i,td,{x:event.clientX,y:event.clientY});});
-        td.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();visualTools.inlineCell?.(view,this.from,rowIndex,i,td);}});td.addEventListener('contextmenu',event=>contextMenu(view,this.from,rowIndex,i,event));tr.append(td);
+        td.addEventListener('keydown',event=>{
+          if(event.target!==td||event.isComposing||event.keyCode===229||isComposing(view))return;
+          if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')contextMenu(view,this.from,rowIndex,i,event);
+          else if(event.key==='Enter'&&!view.state.readOnly){event.preventDefault();visualTools.inlineCell?.(view,this.from,rowIndex,i,td);}
+        });
+        td.addEventListener('contextmenu',event=>contextMenu(view,this.from,rowIndex,i,event));tr.append(td);
       });return tr;
     };
-    head.append(row(model.header,true,0));model.rows.forEach((cells,index)=>body.append(row(cells,false,index+1)));table.append(head,body);scroller.append(table);container.append(scroller);
-    if(model.truncated){const note=document.createElement('p');note.className='preview-note';note.textContent='预览前 100 行，完整内容保留在源码中。';container.append(note);}
+    head.append(row(model.header,true,0));model.rows.forEach((cells,index)=>body.append(row(cells,false,index+1)));table.append(head,body);container.append(table);
+    formatTable(table);
     attachTableSelection(container,view,this.from,visualTools);return container;
   }
-  destroy(dom){dom.__tableSelection?.destroy();}
+  destroy(dom){if(activeMenu&&dom.contains(activeMenu.target))activeMenu.close();dom.__tableSelection?.destroy();}
   ignoreEvent(){return true;}
-  get estimatedHeight(){return Math.min(this.text.split('\n').length,102)*36+36;}
+  get estimatedHeight(){return (this.text.split('\n').length-1)*46+36;}
 }
 class ImagePreview extends WidgetType {
-  constructor(reference, alt, title, from, base, permission, dimensions,readOnly) {super();Object.assign(this,{reference,alt,title,from,base,permission,dimensions,readOnly});}
-  eq(other){return ['reference','alt','title','from','base','permission','readOnly'].every(k=>this[k]===other[k])&&JSON.stringify(this.dimensions)===JSON.stringify(other.dimensions);}
+  constructor(reference, alt, title, from, base, permission, dimensions,readOnly,layout) {super();Object.assign(this,{reference,alt,title,from,base,permission,dimensions,readOnly,layout});}
+  eq(other){return ['reference','alt','title','from','base','permission','readOnly','layout'].every(k=>this[k]===other[k])&&JSON.stringify(this.dimensions)===JSON.stringify(other.dimensions);}
   toDOM(view) {
-    const root=document.createElement('figure');root.className='md-image-preview';root.contentEditable='false';root.setAttribute('aria-label','图片即时预览');
+    const root=document.createElement(this.layout==='quote-inline'?'span':'figure');root.className='md-image-preview';
+    if(this.layout==='quote-block')root.classList.add('md-quote','quoted-image');
+    if(this.layout==='quote-inline')root.classList.add('quoted-inline-image');root.contentEditable='false';root.setAttribute('aria-label','图片即时预览');
     const frame=document.createElement('div');frame.className='preview-image-frame';frame.style.textAlign=this.dimensions.align||'center';
     const location=imageLocation(this.reference,this.base);
     if(location.kind==='local'||location.kind==='remote'&&this.permission) {
@@ -133,10 +179,10 @@ class ImagePreview extends WidgetType {
       image.addEventListener('error',()=>showImageFailure(view,image,location,frame,this.from),{once:true});
       image.src=location.url;const wrap=document.createElement('span');wrap.className='preview-image-wrap';wrap.append(image);frame.append(wrap);
       root.addEventListener('contextmenu',event=>{
-       event.preventDefault();event.stopPropagation();if(isComposing(view)||visualTools.finishInline?.()===false)return;tableMenu?.remove();const menu=document.createElement('div');menu.className='table-context-menu image-context-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','图片操作');tableMenu=menu;
-       const close=()=>{menu.remove();document.removeEventListener('pointerdown',outside,true);window.removeEventListener('blur',close);document.removeEventListener('wheel',outside,true);if(tableMenu===menu)tableMenu=null;},outside=e=>{if(!menu.contains(e.target))close();};
+       event.preventDefault();event.stopPropagation();if(isComposing(view)||visualTools.finishInline?.()===false)return;
+       const menu=document.createElement('div');menu.className='table-context-menu image-context-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','图片操作');
        for(const [title,run,disabled] of [['图片设置',()=>visualTools.image?.(view,this.from),this.readOnly],['编辑图片源码',()=>editSource(view,this.from),false]]){const item=button(title,()=>{close();run();});item.setAttribute('role','menuitem');item.disabled=disabled;menu.append(item);}
-       document.body.append(menu);const r=menu.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(innerWidth-r.width-8,event.clientX))+'px';menu.style.top=Math.max(8,Math.min(innerHeight-r.height-8,event.clientY))+'px';document.addEventListener('pointerdown',outside,true);window.addEventListener('blur',close,{once:true});document.addEventListener('wheel',outside,{capture:true,passive:true});menu.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();close();view.focus();}};menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+       const close=showMenu(menu,view,event);
       });
       if(!this.readOnly){
        const toolbar=document.createElement('div');toolbar.className='image-align-toolbar';toolbar.setAttribute('role','toolbar');toolbar.setAttribute('aria-label','图片对齐');
@@ -164,6 +210,7 @@ class ImagePreview extends WidgetType {
     }
     root.append(frame);return root;
   }
+  destroy(dom){if(activeMenu&&dom.contains(activeMenu.target))activeMenu.close();}
   ignoreEvent(){return true;}
   get estimatedHeight(){return 320;}
 }
@@ -200,8 +247,14 @@ function build(state) {
       const reference=url?state.sliceDoc(url.from,url.to):resolved?.reference;if(!reference)return false;
       const title=titleNode?state.sliceDoc(titleNode.from+1,titleNode.to-1):resolved?.title||'';
       const line=state.doc.lineAt(node.from);if(line.number!==state.doc.lineAt(node.to).number)return false;
-      const location=imageLocation(reference,base),widget=new ImagePreview(reference,inlineParser.utils.unescapeAll(alt),inlineParser.utils.unescapeAll(title),node.from,base,permissions.has(location.url),dimensions,state.readOnly);
-      if(line.text.trim()===source.trim()) ranges.push(Decoration.replace({widget,block:true,selectionComponent:{name:'图片'}}).range(line.from,line.to));
+      let parent=node.node.parent;
+      while(parent&&parent.name!=='Blockquote')parent=parent.parent;
+      const standalone=line.text.trim()===source.trim();
+      const quoteBlock=parent&&/^(?:[ \t]*>[ \t]*)*$/.test(state.sliceDoc(line.from,node.from))&&!state.sliceDoc(imageEnd,line.to).trim();
+      const layout=quoteBlock?'quote-block':parent?'quote-inline':'plain';
+      const location=imageLocation(reference,base),widget=new ImagePreview(reference,inlineParser.utils.unescapeAll(alt),inlineParser.utils.unescapeAll(title),node.from,base,permissions.has(location.url),dimensions,state.readOnly,layout);
+      if(standalone||quoteBlock) ranges.push(Decoration.replace({widget,block:true,selectionComponent:{name:'图片'}}).range(line.from,line.to));
+      else if(parent)ranges.push(Decoration.replace({widget,selectionComponent:{name:'图片'}}).range(node.from,imageEnd));
       else ranges.push(Decoration.widget({widget,block:true,side:1,selectionComponent:{name:'图片',offset:node.from-line.to,length:imageEnd-node.from}}).range(line.to));
       return false;
     }

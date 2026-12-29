@@ -60,13 +60,13 @@ export function createSpelling({getView,isComposing,getSettings,request,onError=
  class SpellingPlugin{
   constructor(view){this.view=view;this.decorations=Decoration.none;this.matches=[];this.generation=0;this.alive=true;this.waiting=false;instances.add(this);
    this.context=event=>this.openAt(event);
-   this.keyboard=event=>{if(event.isComposing||event.keyCode===229||isComposing(view))return;if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){const match=this.matches.find(item=>item.from<=view.state.selection.main.head&&item.to>=view.state.selection.main.head);if(match){event.preventDefault();event.stopPropagation();openMenu(view,match,event);}}};
+   this.keyboard=event=>{if(event.target.closest?.('.md-table-preview')||event.isComposing||event.keyCode===229||isComposing(view))return;if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){const match=this.matches.find(item=>item.from<=view.state.selection.main.head&&item.to>=view.state.selection.main.head);if(match){event.preventDefault();event.stopPropagation();openMenu(view,match,event);}}};
    view.dom.addEventListener('contextmenu',this.context,true);view.dom.addEventListener('keydown',this.keyboard,true);this.schedule(700);
   }
   invalidate(){this.generation++;clearTimeout(this.timer);}
   refresh(delay=0){if(!this.alive||!this.view.dom.isConnected)return;this.invalidate();const ticket=this.generation;queueMicrotask(()=>{if(this.alive&&ticket===this.generation&&this.view.dom.isConnected)this.view.dispatch({effects:refreshEffect.of(delay)});});}
   schedule(delay=700){clearTimeout(this.timer);if(!settings().enabled||isComposing(this.view))return;this.timer=setTimeout(()=>this.check(),delay);}
-  openAt(event){if(isComposing(this.view)||!settings().enabled)return;const mark=event.target.closest?.('[data-spelling-from]'),position=mark?Number(mark.dataset.spellingFrom):event.clientX||event.clientY?this.view.posAtCoords({x:event.clientX,y:event.clientY}):this.view.state.selection.main.head;
+  openAt(event){if(event.target.closest?.('.md-table-preview')||isComposing(this.view)||!settings().enabled)return;const mark=event.target.closest?.('[data-spelling-from]'),position=mark?Number(mark.dataset.spellingFrom):event.clientX||event.clientY?this.view.posAtCoords({x:event.clientX,y:event.clientY}):this.view.state.selection.main.head;
    const match=this.matches.find(item=>mark?item.from===position:item.from<=position&&item.to>=position);if(!match)return;event.preventDefault();event.stopImmediatePropagation();openMenu(this.view,match,event);
   }
   update(update){

@@ -23,9 +23,7 @@ func next(_ index:Int) {
                 guard text.contains("原样保存"),text.contains("把流程"),text.contains("功能") else { fatalError("Missing exported content: \(text.prefix(500))") }
                 if input.lastPathComponent == "long-table.html" {
                     for row in 0..<120 { let marker=String(format:"ROW-%03d",row);guard text.components(separatedBy:marker).count == 2 else {fatalError("Missing or duplicated table row \(marker)")} }
-                    // The system font maps simplified 长 to its radical glyph
-                    // in PDF extraction. Check the stable remainder of the label.
-                    guard text.components(separatedBy:"表字段").count >= 4 else {fatalError("Table headers should repeat across pages")}
+                    guard text.components(separatedBy:"长表字段").count >= 4 else {fatalError("Chinese headers must repeat and remain searchable across pages")}
                 }
                 if input.lastPathComponent == "complex-table.html" {
                     var continuations=0

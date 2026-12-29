@@ -1,8 +1,9 @@
-import {exportLayout,exportPageCSS,lightPrintTheme} from './export-layout.mjs';
+import {exportLayout,exportPageCSS,lightPrintTheme,isPageBreak} from './export-layout.mjs';
 import {themeVariables,contentWidth} from './theme-style.mjs';
 const {createMarkdownParser,safeHTML,safeInlineHTML}=window.mokuneRenderShared;
 import {imageStyle} from './image-properties.mjs';
 import {imageLocation} from './preview-model.mjs';
+import {formatTable} from './table-typography.js';
 import css from './export.css';
 import extensionCSS from './extensions.css';
 const fontCSS=window.mokuneMath.fontCSS;
@@ -32,7 +33,11 @@ export async function renderDocument(snapshot,{renderScientific,resolveImages,hi
   let tableDepth=0;
   for(const token of tokens){if(token.type==='table_open')tableDepth++;if(token.type==='table_close')tableDepth--;if(tableDepth&&token.children)for(const child of token.children)if(child.type==='mokune_math'){child.type='text';child.content=child.markup;}}
   const root=document.createElement('article');root.className='document'+(snapshot.theme.dark?' theme-dark':'');
-  md.renderer.rules.html_block=(tokens,index)=>safeHTML(tokens[index].content);
+  md.renderer.rules.html_block=(tokens,index)=>{
+    const token=tokens[index];
+    if(!preview&&token.level===0&&isPageBreak(token.content))return '<div class="export-page-break"></div>';
+    return safeHTML(token.content);
+  };
   md.renderer.rules.html_inline=(tokens,index)=>safeInlineHTML(tokens[index].content);
   // Placeholder nodes originate only from these controlled renderers. User HTML
   // is escaped by markdown-it, and document text never becomes a script.
@@ -55,6 +60,7 @@ export async function renderDocument(snapshot,{renderScientific,resolveImages,hi
     return `<img data-image="${id}" alt="${escape(token.content)}"${attributes}>`;
   };
   root.innerHTML=md.renderer.render(tokens,md.options,env);
+  for(const table of root.querySelectorAll('table'))formatTable(table);
   // HTML images use the same scoped path, remote consent and embedding rules.
   for(const image of root.querySelectorAll('img:not([data-image])')){
     if(preview&&image.hasAttribute('referrerpolicy'))continue;
@@ -105,6 +111,12 @@ export async function renderDocument(snapshot,{renderScientific,resolveImages,hi
     if(!title||parent?.tagName!=='P'||parent.children.length!==1||parent.textContent.trim())continue;
     const figure=document.createElement('figure'),caption=document.createElement('figcaption');figure.className='document-image';caption.textContent=title;parent.replaceWith(figure);figure.append(image,caption);
   }
+  // Resolve breaks only after replacing paragraphs with figures or diagrams.
+  // Leading, repeated and trailing markers must never create a blank page.
+  for(const marker of root.querySelectorAll(':scope > .export-page-break')){
+    if(marker.previousElementSibling)marker.nextElementSibling?.classList.add('export-page-start');
+    marker.remove();
+  }
   for(const link of root.querySelectorAll('a')){link.rel='noreferrer noopener';if(!/^(https?:|mailto:|#)/i.test(link.getAttribute('href')||''))link.removeAttribute('href');}
   return root;
 }
@@ -112,7 +124,7 @@ async function build(snapshot,dependencies,options={}) {
   if(options.preview)return renderDocument(snapshot,dependencies,options);
   const layout=exportLayout({
     exportPaper:snapshot.layout?.paper,exportOrientation:snapshot.layout?.orientation,exportMargin:snapshot.layout?.margin,
-    exportLightPrint:snapshot.layout?.light,exportRunningMarks:snapshot.layout?.running
+    exportLightPrint:snapshot.layout?.light,exportRunningMarks:snapshot.layout?.running,exportScale:snapshot.layout?.scale
   });
   const printed=layout.light?lightPrintTheme(snapshot.theme):null;
   const pdf=snapshot.format==='pdf';
@@ -123,6 +135,6 @@ async function build(snapshot,dependencies,options={}) {
   const title=snapshot.name.replace(/\.(md|markdown|txt)$/i,'');
   const csp="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action 'none'";
   const wrap=snapshot.softWrap===false?'off':'on';
-  return `<!doctype html>\n<html lang="zh-CN"${layout.light?' data-print-light':''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="generator" content="Mokune MD"><meta name="mokune-paper" content="${layout.paper}-${layout.orientation}"><meta name="mokune-margin" content="${layout.margin}"><meta name="mokune-light-print" content="${layout.light?'on':'off'}"><meta name="mokune-running-marks" content="${layout.running?'on':'off'}"><title>${escape(title)}</title><style>${(styles+'\n'+exportPageCSS(layout,title)).replace(/<\/style/gi,'<\\/style')}</style></head><body data-theme="${escape(snapshot.theme.id)}" data-soft-wrap="${wrap}">${root.outerHTML}</body></html>`;
+  return `<!doctype html>\n<html lang="zh-CN"${layout.light?' data-print-light':''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="generator" content="Mokune MD"><meta name="mokune-scale" content="${layout.scale}"><meta name="mokune-paper" content="${layout.paper}-${layout.orientation}"><meta name="mokune-margin" content="${layout.margin}"><meta name="mokune-light-print" content="${layout.light?'on':'off'}"><meta name="mokune-running-marks" content="${layout.running?'on':'off'}"><title>${escape(title)}</title><style>${(styles+'\n'+exportPageCSS(layout,title)).replace(/<\/style/gi,'<\\/style')}</style></head><body data-theme="${escape(snapshot.theme.id)}" data-soft-wrap="${wrap}">${root.outerHTML}</body></html>`;
 }
 window.mokuneExport={build,renderDocument};

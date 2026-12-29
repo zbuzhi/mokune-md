@@ -27,6 +27,8 @@ for source in (root/'src/native').glob('*.swift'):
  if source.name=='main.swift':continue
  content=source.read_text().replace('UserDefaults.standard','UserDefaults(suiteName: "local.mokune.search-qa")!').replace('Bundle.main.resourceURL',f'Optional(URL(fileURLWithPath:{str(root / "dist")!r}))'.replace("'",'"'))
  if driver.parent.name=='export-panel-app' and source.name=='ExportIntegration.swift':
+  content=content.replace('let printed=operation.run()','let printed=qaInspectPrint(operation)')
+  assert 'operation.run(' not in content and 'qaInspectPrint(operation)' in content
   content=content.replace('modalBusy=true;let response=panel.runModal();modalBusy=false','qaExportSaveMessage=panel.message;let response:NSApplication.ModalResponse = .OK')
   content=content.replace('let target=panel.url','let target=qaExportTarget')
   content=content.replace('modalBusy=true;let response=alert.runModal();modalBusy=false','qaExportClosePrompts+=1;let response=qaExportCloseChoice')

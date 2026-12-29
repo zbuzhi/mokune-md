@@ -44,6 +44,12 @@ const definitions=[
  ['copySelectionMarkdown','复制选区的 Markdown','编辑','','复制所选文字及原始 Markdown 标记','源码 复制选区 copy markdown',0],
  ['renumberOrderedList','重新编号有序列表','编辑','','整理光标所在列表或选区内的同级项目编号','数字列表 批量编号 renumber ordered list',0],
  ['copyCurrentLine','复制当前行','编辑','','复制光标所在行，保留原始行尾','复制行 copy line',0],
+ ['selectWholeLines','选中整行','编辑','','从行首选到换行处，支持多行选区','选行 select whole lines',0],
+ ['joinLines','合并行','编辑','','合并选区内的行，单行时与下一行合并','连接行 合并所选行 join lines',0],
+ ['deleteWholeLines','删除整行','编辑','','删除光标或选区所在的行，可撤销','删行 delete lines',0],
+ ['insertLineAbove','在上方插入空行','编辑','','沿用首行缩进，在新行开始输入','上方新建行 insert line above',0],
+ ['insertLineBelow','在下方插入空行','编辑','','沿用末行缩进，在新行开始输入','下方新建行 insert line below',0],
+ ['duplicateLinesUp','复制所选行到上方','编辑','⌥⇧↑','在上方插入所选行的副本','重复行 向上复制行 duplicate lines up',0],
  ['duplicateLinesDown','复制所选行到下方','编辑','⌥⇧↓','在下方插入所选行的副本','重复行 向下复制行 duplicate lines down',0],
  ['moveSelectedLinesUp','上移所选行','编辑','⌥↑','将光标或选区所在的行向上移动','移动行 move line up',0],
  ['moveSelectedLinesDown','下移所选行','编辑','⌥↓','将光标或选区所在的行向下移动','移动行 move line down',0],
@@ -54,15 +60,15 @@ const definitions=[
  ['imageSettings','图片设置','资源','','修改当前位置图片的尺寸和说明','图片大小 图片尺寸 image size resize',1],
  ['imageImport','导入本地图片','资源','⌘⌥I','复制图片并插入文稿','添加图片 插入图片 插入照片 image import picture tupian tp',3],
  ['toggleTask','切换任务完成状态','编辑','⌘Enter','勾选或取消当前任务','待办 完成 todo task check',0],
- ['export','导出文稿…','导出','⌘P','选择 PDF 或 HTML，设置纸张与页边距','打印 输出 print export daochu dc',9],
+ ['export','导出文稿…','导出','⌘P','预览并打印，保存 PDF 或导出 HTML','打印 输出 print export daochu dc',9],
  ['exportPDF','导出 PDF','导出','⌘⇧E','按当前主题与排版导出 PDF','打印 输出 pdf export print daochu dc',7],
  ['exportHTML','导出 HTML','导出','⌘⌥⇧E','导出可在浏览器阅读的 HTML','网页 html export webpage daochu',1],
  ['help','操作指南与快捷键','帮助','⌘⇧/','搜索用法并打开对应操作','帮助 入门 教程 使用说明 快捷键 help guide shortcuts tutorial bangzhu bz',6],
  ['commands','命令面板','工具','⌘⇧P','搜索全部操作','命令 搜索功能 command palette mingling ml',0]
 ];
-const formatAliases={bold:'粗体 bold jiacu jc chuti ct',italic:'倾斜 italic xieti xt',strike:'划掉 strikethrough shanchuxian',inlineCode:'内联代码 inline code hangneidaima',link:'超链接 link lianjie lj',image:'图片路径 image markup tupian',codeBlock:'围栏 代码段 code block daima dm',table:'新建表格 创建表格 table biaoge bg',footnote:'注释 脚注 footnote jiaozhu',horizontalRule:'水平线 分割线 horizontal rule',paragraph:'普通段落 paragraph zhengwen',bulletList:'项目列表 bullet unordered list',orderedList:'编号列表 ordered list',taskList:'待办清单 复选框 todo task list',quote:'引述 blockquote yinyong yy'};
+const formatAliases={bold:'粗体 bold jiacu jc chuti ct',italic:'倾斜 italic xieti xt',strike:'划掉 strikethrough shanchuxian',inlineCode:'内联代码 inline code hangneidaima',link:'超链接 link lianjie lj',image:'图片路径 image markup tupian',codeBlock:'围栏 代码段 code block daima dm',table:'新建表格 创建表格 table biaoge bg',footnote:'注释 脚注 footnote jiaozhu',horizontalRule:'水平线 分割线 horizontal rule',pageBreak:'打印 换页 分页符 page break pagebreak PDF fenyefu',paragraph:'普通段落 paragraph zhengwen',bulletList:'项目列表 bullet unordered list',orderedList:'编号列表 ordered list',taskList:'待办清单 复选框 todo task list',quote:'引述 blockquote yinyong yy'};
 export function shortcutLabel(binding){return binding.replace('Mod-','⌘').replace('Alt-','⌥').replace('Shift-','⇧').replace(/([a-z])$/,c=>c.toUpperCase());}
-export function createCommandCatalog(shortcuts){return [...definitions.map(([id,title,group,shortcut,description,aliases,priority])=>({id,title,group,shortcut,description,aliases,priority})),...shortcuts.map(item=>({id:'format.'+item.action,title:item.title,group:'格式',shortcut:shortcutLabel(item.binding),description:'修改选区或当前位置；可用 ⌘Z 撤销',aliases:formatAliases[item.action]||`标题 heading h${item.action.replace('heading','')}`,priority:item.action==='bold'?4:0,editable:true}))].map(command=>({...command,editable:command.editable||['attachment','tableTools','cell','imageSettings','imageImport','toggleTask','undo','redo','pasteMatchingStyle','moveSelectedLinesUp','moveSelectedLinesDown','duplicateLinesDown','renumberOrderedList'].includes(command.id)}));}
+export function createCommandCatalog(shortcuts){return [...definitions.map(([id,title,group,shortcut,description,aliases,priority])=>({id,title,group,shortcut,description,aliases,priority})),...shortcuts.map(item=>({id:'format.'+item.action,title:item.title,group:'格式',shortcut:shortcutLabel(item.binding),description:'修改选区或当前位置；可用 ⌘Z 撤销',aliases:formatAliases[item.action]||`标题 heading h${item.action.replace('heading','')}`,priority:item.action==='bold'?4:0,editable:true}))].map(command=>({...command,editable:command.editable||['attachment','tableTools','cell','imageSettings','imageImport','toggleTask','undo','redo','pasteMatchingStyle','moveSelectedLinesUp','moveSelectedLinesDown','duplicateLinesUp','duplicateLinesDown','renumberOrderedList','joinLines','deleteWholeLines','insertLineAbove','insertLineBelow'].includes(command.id)}));}
 export function commandUnavailable(command,context){
  if(['export','exportPDF','exportHTML'].includes(command.id)&&context.exporting)return '正在导出，请等待当前任务完成';
  if(command.editable&&context.readOnly)return '当前为只读阅读模式，退出后可编辑';

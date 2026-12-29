@@ -43,6 +43,15 @@ test('multiple selections preserve line ending positions',()=>{
  const e=editor('a\r\nb\nc\r');e.change([{from:1,insert:'中\n文'},{from:4,to:5,insert:'C'}]);
  assert.equal(e.raw(),'a中\r\n文\r\nb\nC\r');
 });
+test('a large insertion and a separate line join preserve BOM, mixed endings and undo',()=>{
+ const original='\uFEFF头\r\n甲\n乙\r尾\r\n',e=editor(original);
+ const lines='新\n'.repeat(150000);
+ e.change([{from:2,insert:lines},{from:5,to:6,insert:''}],'input.paste');
+ const edited='\uFEFF头\r\n'+'新\r\n'.repeat(150000)+'甲\n乙尾\r\n';
+ assert.ok(e.raw()===edited);
+ assert.ok(undo(e));assert.equal(e.raw(),original);
+ assert.ok(redo(e));assert.ok(e.raw()===edited);
+});
 test('unrelated display transactions never change raw source',()=>{
  const raw='\uFEFFa\r\nb\nc\r';const e=editor(raw);
  e.dispatch(e.state.update({selection:{anchor:3},annotations:Transaction.addToHistory.of(false)}));assert.equal(e.raw(),raw);

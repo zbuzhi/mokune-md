@@ -96,6 +96,13 @@
     ]
   },
   {
+    "action": "pageBreak",
+    "title": "插入分页符",
+    "binding": "",
+    "key": "",
+    "modifiers": []
+  },
+  {
     "action": "heading1",
     "title": "一级标题",
     "binding": "Mod-1",

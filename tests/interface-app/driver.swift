@@ -211,6 +211,14 @@ func searchHarnessReady(_ owner:AppDelegate){Task{@MainActor in
   try await qaWait(owner,"window.mokune.snapshot().text.indexOf('子项')>window.mokune.snapshot().text.indexOf('纯文本')")
   qaCheck((try await qaJS(owner,"window.mokune.snapshot().raw") as? String)==plain,
           "moving down returns the line without changing its raw bytes")
+  let beforeDuplicate = try await qaJS(owner,"JSON.stringify(window.mokune.snapshot().selection)") as? String
+  owner.duplicateLinesUp()
+  try await qaWait(owner,"window.mokune.snapshot().text.split('子项').length===3")
+  qaCheck((try await qaJS(owner,"JSON.stringify(window.mokune.snapshot().selection)") as? String)==beforeDuplicate,
+          "duplicate above leaves the caret in the new upper copy")
+  _ = try await qaJS(owner,"window.mokune.receive({type:'action',action:'undo'});")
+  qaCheck((try await qaJS(owner,"window.mokune.snapshot().raw") as? String)==plain,
+          "native duplicate above undoes without changing mixed line endings")
   owner.duplicateLinesDown()
   try await qaWait(owner,"window.mokune.snapshot().text.split('子项').length===3")
   qaCheck((try await qaJS(owner,"window.mokune.snapshot().raw") as? String)=="\u{feff}# 测试\r\n  纯文本\r\n    子项  \r\n    子项  \r\n尾部  \n",

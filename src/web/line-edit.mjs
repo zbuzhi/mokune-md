@@ -10,18 +10,80 @@ export function currentLinesText(state,metadata){
  }).join('');
 }
 
-function selectedBlocks(state){
+function selectedBlocks(state,mergeAdjacent=true){
  const {doc,selection}=state,blocks=[];
  for(const [index,range] of selection.ranges.entries()){
   const first=doc.lineAt(range.from).number;
   const last=doc.lineAt(range.empty?range.to:range.to-1).number;
   const previous=blocks.at(-1);
-  if(previous&&first<=previous.last+1){
+  if(previous&&first<=previous.last+(mergeAdjacent?1:0)){
    previous.last=Math.max(last,previous.last);
    previous.indices.push(index);
   }else blocks.push({first,last,indices:[index]});
  }
  return blocks;
+}
+
+export const lineCommands=['selectWholeLines','deleteWholeLines','insertLineAbove','insertLineBelow','joinLines'];
+
+function joinLines(state){
+ const {doc}=state,breaks=[];
+ for(const {first,last} of selectedBlocks(state,false)){
+  const end=first===last?Math.min(first+1,doc.lines):last;
+  for(let n=first;n<end;n++){
+   const left=doc.line(n),right=doc.line(n+1);
+   const from=left.to-left.text.match(/[ \t]*$/)[0].length;
+   const to=right.from+right.text.match(/^[ \t]*/)[0].length;
+   const previous=breaks.at(-1);
+   if(previous&&from<=previous.to)previous.to=to;
+   else breaks.push({from,to});
+  }
+ }
+ if(!breaks.length)return null;
+ const edits=breaks.map(({from,to})=>{
+  const left=doc.sliceString(Math.max(0,from-2),from),right=doc.sliceString(to,Math.min(doc.length,to+2));
+  const compact=!left||!right||/[\n\p{Script=Han}\p{Ps}，。！？；：、]$/u.test(left)||
+     /^[\n\p{Script=Han}\p{Pe}，。！？；：、,.!?;:]/u.test(right);
+  return {from,to,insert:compact?'':' '};
+ });
+ return {changes:edits,annotations:isolateHistory.of('full'),userEvent:'input.joinLines',scrollIntoView:true};
+}
+
+export function editWholeLines(state,command){
+ if(!lineCommands.includes(command))return null;
+ const {doc,selection}=state,select=command==='selectWholeLines',remove=command==='deleteWholeLines';
+ if(!select&&state.readOnly)return null;
+ if(command==='joinLines')return joinLines(state);
+ const blocks=selectedBlocks(state,select||remove);
+ const main=blocks.findIndex(block=>block.indices.includes(selection.mainIndex));
+ const ranges=[],edits=[];
+ let shift=0;
+ for(const {first,last,indices} of blocks){
+  const start=doc.line(first),end=doc.line(last);
+  const after=last<doc.lines?end.to+1:end.to;
+  if(select){
+   const range=selection.ranges[indices.includes(selection.mainIndex)?selection.mainIndex:indices[0]];
+   ranges.push(range.anchor<=range.head?EditorSelection.range(start.from,after):EditorSelection.range(after,start.from));
+   continue;
+  }
+  if(remove){
+   const from=last===doc.lines?Math.max(0,start.from-1):start.from;
+   if(after>from)edits.push({from,to:after});
+   ranges.push(EditorSelection.cursor(from+shift));
+   shift-=after-from;
+  }else{
+   const above=command==='insertLineAbove',line=above?start:end;
+   const indent=line.text.match(/^[ \t]*/)[0],from=above?line.from:line.to;
+   const insert=above?indent+'\n':'\n'+indent;
+   edits.push({from,insert});
+   ranges.push(EditorSelection.cursor(from+shift+insert.length-(above?1:0)));
+   shift+=insert.length;
+  }
+ }
+ const result={selection:EditorSelection.create(ranges,main),scrollIntoView:true};
+ if(select)return {...result,userEvent:'select.line'};
+ if(!edits.length)return null;
+ return {...result,changes:edits,annotations:isolateHistory.of('full'),userEvent:remove?'delete.line':'input.line'};
 }
 
 export function moveLines(state,metadata,direction){
@@ -60,14 +122,16 @@ export function moveLines(state,metadata,direction){
   annotations:isolateHistory.of('full'),userEvent:'move.line',scrollIntoView:true};
 }
 
-export function duplicateLinesDown(state,metadata){
+export function duplicateLines(state,metadata,direction){
  if(state.readOnly)return null;
+ const above=direction<0;
  const {doc,selection}=state,changes=[],ranges=selection.ranges.slice(),eols=[];
  let shift=0,endingIndex=0;
  for(const {first,last,indices} of selectedBlocks(state)){
   const start=doc.line(first).from,end=doc.line(last).to;
-  const insert='\n'+doc.sliceString(start,end);
-  changes.push({from:end,insert});
+  const block=doc.sliceString(start,end);
+  const insert=above?block+'\n':'\n'+block;
+  changes.push({from:above?start:end,insert});
 
   // Keep the copied lines' internal separators. The only new separator
   // without a source is the one needed when the last line has no ending.
@@ -76,11 +140,12 @@ export function duplicateLinesDown(state,metadata){
   for(let i=first-1;i<last-1;i++)eols.push(metadata.eols[i]);
   endingIndex=last-1;
 
-  shift+=insert.length;
+  const offset=above?shift:shift+insert.length;
   for(const index of indices){
    const range=selection.ranges[index];
-   ranges[index]=EditorSelection.range(range.anchor+shift,range.head+shift);
+   ranges[index]=EditorSelection.range(range.anchor+offset,range.head+offset);
   }
+  shift+=insert.length;
  }
  for(let i=endingIndex;i<metadata.eols.length;i++)eols.push(metadata.eols[i]);
  return {changes,selection:EditorSelection.create(ranges,selection.mainIndex),effects:restoreEols.of({...metadata,eols}),

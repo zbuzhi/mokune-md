@@ -1,3 +1,4 @@
+import {chineseLabelPlugin} from './chinese-label-emphasis.mjs';
 import MarkdownIt from 'markdown-it';
 import footnote from 'markdown-it-footnote';
 import {imageAttributePlugin} from './image-properties.mjs';
@@ -29,7 +30,7 @@ export function metadataHTML(meta) {
   return `<section class="front-matter" aria-label="文稿信息"><div class="metadata-label">文稿信息 <span>YAML</span></div>${meta.error?`<p class="metadata-error">${escapeHTML(meta.error)}</p><pre>${escapeHTML(meta.source)}</pre>`:`<dl>${meta.entries.map(([key,value])=>`<div><dt>${escapeHTML(key)}</dt><dd>${escapeHTML(value)}</dd></div>`).join('')}</dl>`}</section>`;
 }
 export function createMarkdownParser({html=false,frontMatterEnabled=true}={}) {
-  const md=new MarkdownIt({html,linkify:true,typographer:false}).use(footnote).use(imageAttributePlugin).use(calloutPlugin);
+  const md=new MarkdownIt({html,linkify:true,typographer:false}).use(chineseLabelPlugin).use(footnote).use(imageAttributePlugin).use(calloutPlugin);
   md.linkify.set({fuzzyLink:true});
   // Named notes are portable to common Markdown tools. Inline ^[...] remains
   // literal until source-range tracking for that extension is implemented.

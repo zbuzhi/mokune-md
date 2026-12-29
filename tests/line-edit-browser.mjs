@@ -7,7 +7,7 @@ try{
  const page=await browser.newPage(),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(()=>{
-  localStorage.setItem('mokune.settings',JSON.stringify({autoSave:false}));
+  localStorage.setItem('mokune.settings',JSON.stringify({autoSave:false,keybindingsVersion:3,keybindings:{insertLineAbove:'Mod-Shift-Enter'}}));
   window.requests=[];
   window.plain='    中文\r\n      第二行  ';
   window.webkit={messageHandlers:{mokune:{postMessage:message=>{
@@ -84,8 +84,67 @@ try{
  await action('undo');
  assert.equal((await snapshot()).raw,raw);
 
+ const joinFixture='\ufeff中文\r\n  正文\nhello\r world';
+ await load(joinFixture);
+ await jump(1,2);
+ await action('commands');
+ await page.locator('#utility-input').fill('合并行');
+ await page.getByRole('option',{name:/合并行/}).click();
+ assert.equal((await snapshot()).raw,'\ufeff中文正文\nhello\r world');
+ await action('undo');
+ assert.equal((await snapshot()).raw,joinFixture);
+ const fixture='\ufeff前\r\n  缩进中文\n末尾';
+ await load(fixture);
+ await jump(2,4);
+ await page.keyboard.press('Meta+Shift+Enter');
+ assert.equal((await snapshot()).raw,'\ufeff前\r\n  \r\n  缩进中文\n末尾');
+ await page.keyboard.insertText('新行');
+ assert.equal((await snapshot()).raw,'\ufeff前\r\n  新行\r\n  缩进中文\n末尾');
+ await action('undo');
+ await action('undo');
+ assert.equal((await snapshot()).raw,fixture);
+ await jump(2,4);
+ await action('commands');
+ await page.locator('#utility-input').fill('在下方插入空行');
+ await page.getByRole('option',{name:/在下方插入空行/}).click();
+ assert.equal((await snapshot()).raw,'\ufeff前\r\n  缩进中文\r\n  \n末尾');
+ await action('undo');
+ await jump(2,4);
+ await command('selectWholeLines');
+ assert.deepEqual((await snapshot()).selection.ranges.map(({anchor,head})=>[anchor,head]),[[2,9]]);
+ await command('deleteWholeLines');
+ assert.equal((await snapshot()).raw,'\ufeff前\r\n末尾');
+ await action('undo');
+ assert.equal((await snapshot()).raw,fixture);
+ await action('redo');
+ assert.equal((await snapshot()).raw,'\ufeff前\r\n末尾');
+ await action('find');
+ await find.focus();
+ await page.keyboard.press('Meta+Shift+Enter');
+ await command('deleteWholeLines');
+ assert.equal((await snapshot()).raw,'\ufeff前\r\n末尾');
+ await page.getByRole('button',{name:'关闭查找',exact:true}).click();
+ for(const key of ['Alt+Shift+ArrowUp','Alt+Shift+ArrowDown','Alt+ArrowUp','Alt+ArrowDown','Enter','Meta+b','Backspace']){
+  await load('\ufeff第一行\r\n第二行\n第三行');
+  await jump(2,3);await page.keyboard.press('Shift+ArrowLeft');
+  const before=await snapshot();
+  await page.keyboard.press(key);
+  const after=await snapshot();
+  assert.notEqual(after.raw,before.raw,key);
+  for(let round=1;round<=3;round++){
+   await page.keyboard.press('Meta+z');const undo=await snapshot();
+   assert.equal(undo.raw,before.raw,key);assert.deepEqual(undo.selection,before.selection,key+' undo '+round);
+   await page.keyboard.press('Meta+Shift+z');const redo=await snapshot();
+   assert.equal(redo.raw,after.raw,key);assert.deepEqual(redo.selection,after.selection,key+' redo '+round);
+  }
+ }
+ console.log('Repeated keyboard undo/redo restores source bytes and precise ranges for seven common edits');
+ await load(raw);await jump(2,2);
  await action('reading');
+ await command('selectWholeLines');
+ assert.deepEqual((await snapshot()).selection.ranges.map(({anchor,head})=>[anchor,head]),[[2,7]]);
  const blocked=await snapshot();
+ for(const id of ['deleteWholeLines','insertLineAbove','insertLineBelow','joinLines'])await command(id);
  await command('moveSelectedLinesDown');
  await command('pasteMatchingStyle');
  assert.deepEqual(await snapshot(),blocked);

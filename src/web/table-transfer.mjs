@@ -1,9 +1,10 @@
+import {chineseLabelPlugin} from './chinese-label-emphasis.mjs';
 import {markdownLanguage} from '@codemirror/lang-markdown';
 import MarkdownIt from 'markdown-it';
 import {tableRowCells as tableCells,tableContainerPrefix} from './preview-model.mjs';
 import {cellModel} from './visual-model.mjs';
 import {frontMatter} from './extended-markdown.mjs';
-const plainParser=new MarkdownIt({html:false});
+const plainParser=new MarkdownIt({html:false}).use(chineseLabelPlugin);
 export function parseTSV(source){
  if(new TextEncoder().encode(source).length>1024*1024)throw new Error('表格粘贴最多支持 1 MB 文本。');
  const rows=[];let row=[],cell='',quoted=false,closed=false;

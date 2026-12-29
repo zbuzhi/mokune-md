@@ -25,11 +25,11 @@ export function tableModel(text, from = 0) {
   const lines = text.split('\n'), header = tableRowCells(lines[0], from);
   const align = tableRowCells(lines[1] || '').map(cell => cell.text.startsWith(':') ? cell.text.endsWith(':') ? 'center' : 'left' : cell.text.endsWith(':') ? 'right' : 'left');
   let offset = from + lines[0].length + 1 + (lines[1]?.length || 0) + 1;
-  const rows = lines.slice(2, 102).map(line => {
+  const rows = lines.slice(2).map(line => {
     const cells = tableRowCells(line, offset); offset += line.length + 1;
     return header.map((_, i) => cells[i] || {text:'',from:offset-line.length-1});
   });
-  return {header, align, rows, truncated:lines.length > 102};
+  return {header, align, rows};
 }
 
 export function imageLocation(reference, base) {

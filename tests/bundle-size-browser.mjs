@@ -1,11 +1,30 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFile,readdir,writeFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {build} from 'esbuild';
 import {createHash} from 'node:crypto';
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({headless:true,...(process.env.CHROME_EXECUTABLE?{executablePath:process.env.CHROME_EXECUTABLE}:{})});
 const checks=[],errors=[];
 const base='http://127.0.0.1:4173/';
+const archive='.build/size-audit/before/Mokune.app/Contents/Resources/web/';
+const hasArchive=existsSync(archive+'index.html');
+const katexRoot='node_modules/katex/dist/';
+// Build the unshared engines independently when the historical app is gone.
+// The reference uses KaTeX's original stylesheet, fonts and Mermaid dependencies.
+async function loadReference(page){
+ const url=base+katexRoot+'mokune-reference.html';
+ await page.route(url,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><body></body></html>'}));
+ await page.goto(url);
+ for(const engine of ['math-engine','mermaid-engine']){
+  const result=await build({entryPoints:['src/web/'+engine+'.js'],bundle:true,write:false,
+   target:'safari16.4',minify:true,metafile:true,loader:{'.css':'text'},alias:{'mokune:font-css':resolve(katexRoot+'katex.min.css')}});
+  assert.ok(Object.keys(result.metafile.inputs).some(path=>path.includes('/katex/dist/katex.')),engine+' should include its own KaTeX');
+  await page.addScriptTag({content:result.outputFiles[0].text});
+ }
+}
 const palette={background:'#fbfaf7',surface:'#f1f0eb',foreground:'#30342f',accent:'#59765b',muted:'#757b73',dark:false};
 const examples={
  flow:'flowchart LR\nA[开始]-->B[完成]',
@@ -30,10 +49,13 @@ const examples={
 };
 try {
  const pages=[];
- for(const root of ['.build/size-audit/before/Mokune.app/Contents/Resources/web/','dist/web/']){
+ for(const root of [archive,'dist/web/']){
   const page=await browser.newPage({viewport:{width:1100,height:900}});page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(base+root);await page.waitForFunction(()=>window.mokune);
-  await page.addScriptTag({url:base+root+'math-engine.js'});await page.addScriptTag({url:base+root+'mermaid-engine.js'});
+  if(root===archive&&!hasArchive)await loadReference(page);
+  else{
+   await page.goto(base+root);await page.waitForFunction(()=>window.mokune);
+   await page.addScriptTag({url:base+root+'math-engine.js'});await page.addScriptTag({url:base+root+'mermaid-engine.js'});
+  }
   pages.push(page);
  }
  const [before,after]=pages;
@@ -53,7 +75,7 @@ try {
   const results=[];for(const page of pages)results.push(await page.evaluate(formula=>window.mokuneMath.render(formula,true).outerHTML,formula));assert.equal(results[1],results[0]);
  }
  checks.push('standalone formulas retain identical HTML/MathML');
- const hash=bytes=>createHash('sha256').update(bytes).digest('hex'),fontDir='.build/size-audit/before/Mokune.app/Contents/Resources/web/fonts';
+ const hash=bytes=>createHash('sha256').update(bytes).digest('hex'),fontDir=(hasArchive?archive:katexRoot)+'fonts';
  const oldFonts=await Promise.all((await readdir(fontDir)).filter(n=>n.endsWith('.woff2')).map(async n=>hash(await readFile(fontDir+'/'+n))));
  const newCSS=await after.evaluate(()=>window.mokuneMath.fontCSS),newFonts=[...newCSS.matchAll(/data:font\/woff2;base64,([A-Za-z0-9+/=]+)/g)].map(m=>hash(Buffer.from(m[1],'base64')));
  assert.deepEqual(newFonts.sort(),oldFonts.sort());checks.push(`all ${oldFonts.length} math font files retained byte-for-byte in one payload`);

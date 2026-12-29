@@ -79,8 +79,30 @@ extension AppDelegate {
     }
     func updateShortcutMenus(){
         guard let store=shortcutStore else{return}
-        let ids=["copySelectionMarkdown:":"copySelectionMarkdown","renumberOrderedList:":"renumberOrderedList","pasteMatchingStyle:":"pasteMatchingStyle","copyCurrentLine:":"copyCurrentLine","duplicateLinesDown:":"duplicateLinesDown","moveSelectedLinesUp:":"moveSelectedLinesUp","moveSelectedLinesDown:":"moveSelectedLinesDown","newDocument:":"new","openDocument:":"open","quickOpen:":"quickOpen","reopenClosedTab:":"reopen","openFolder:":"openFolder","revealCurrentDocument:":"reveal","showVersions:":"versions","showResources:":"resources","insertAttachment:":"attachment","saveDocument:":"save","saveAsDocument:":"saveAs","showExport:":"export","exportPDF:":"exportPDF","exportHTML:":"exportHTML","closeWindow:":"closeTab","undoAction:":"undo","redoAction:":"redo","goTo:":"goTo","find:":"find","workspaceSearch:":"workspaceSearch","showWorkspaceReplace:":"workspaceReplace","insertLocalImage:":"imageImport","toggleTask:":"toggleTask","goBack:":"back","goForward:":"forward","openCursorLink:":"openLink","previousTab:":"previousTab","nextTab:":"nextTab","toggleReading:":"reading","documentStatistics:":"statistics","showCommands:":"commands","source:":"source","focus:":"focus","appearance:":"appearance","zoomIn:":"zoomIn","zoomOut:":"zoomOut","zoomReset:":"zoomReset","sidebar:":"sidebar","showOutline:":"outline","showHelp:":"help","showPreferences:":"preferences"]
-        func visit(_ menu:NSMenu){for item in menu.items{if let child=item.submenu{visit(child)};guard let action=item.action else{continue};let selector=NSStringFromSelector(action),id=selector=="formatDocument:" ? (item.representedObject as? String).map{"format."+$0}:ids[selector.hasSuffix(":") ? selector:selector+":"];guard let id=id,let definition=store.resource.definitions.first(where:{$0.id==id}) else{continue};if id=="source"&&item.title.contains("兼容"){continue};if let binding=store.primary(definition),let key=NativeShortcutKey(binding){item.keyEquivalent=key.equivalent;item.keyEquivalentModifierMask=key.flags}else{item.keyEquivalent="";item.keyEquivalentModifierMask=[]}}}
+        let ids=["copySelectionMarkdown:":"copySelectionMarkdown","renumberOrderedList:":"renumberOrderedList","pasteMatchingStyle:":"pasteMatchingStyle","copyCurrentLine:":"copyCurrentLine","duplicateLinesUp:":"duplicateLinesUp","duplicateLinesDown:":"duplicateLinesDown","moveSelectedLinesUp:":"moveSelectedLinesUp","moveSelectedLinesDown:":"moveSelectedLinesDown","newDocument:":"new","openDocument:":"open","quickOpen:":"quickOpen","reopenClosedTab:":"reopen","openFolder:":"openFolder","revealCurrentDocument:":"reveal","showVersions:":"versions","showResources:":"resources","insertAttachment:":"attachment","saveDocument:":"save","saveAsDocument:":"saveAs","showExport:":"export","exportPDF:":"exportPDF","exportHTML:":"exportHTML","closeWindow:":"closeTab","undoAction:":"undo","redoAction:":"redo","goTo:":"goTo","find:":"find","workspaceSearch:":"workspaceSearch","showWorkspaceReplace:":"workspaceReplace","insertLocalImage:":"imageImport","toggleTask:":"toggleTask","goBack:":"back","goForward:":"forward","openCursorLink:":"openLink","previousTab:":"previousTab","nextTab:":"nextTab","toggleReading:":"reading","documentStatistics:":"statistics","showCommands:":"commands","source:":"source","focus:":"focus","appearance:":"appearance","zoomIn:":"zoomIn","zoomOut:":"zoomOut","zoomReset:":"zoomReset","sidebar:":"sidebar","showOutline:":"outline","showHelp:":"help","showPreferences:":"preferences"]
+        func visit(_ menu:NSMenu) {
+            for item in menu.items {
+                if let child=item.submenu { visit(child) }
+                guard let action=item.action else { continue }
+                let id:String?
+                switch action {
+                case #selector(performLineEdit(_:)): id=item.representedObject as? String
+                case #selector(formatDocument(_:)): id=(item.representedObject as? String).map{"format."+$0}
+                default:
+                    let selector=NSStringFromSelector(action)
+                    id=ids[selector.hasSuffix(":") ? selector : selector+":"]
+                }
+                guard let id=id,let definition=store.resource.definitions.first(where:{$0.id==id}) else { continue }
+                if id=="source" && item.title.contains("兼容"){continue}
+                if let binding=store.primary(definition),let key=NativeShortcutKey(binding) {
+                    item.keyEquivalent=key.equivalent
+                    item.keyEquivalentModifierMask=key.flags
+                } else {
+                    item.keyEquivalent=""
+                    item.keyEquivalentModifierMask=[]
+                }
+            }
+        }
         if let menu=NSApp.mainMenu{visit(menu)}
     }
     func handleShortcutEvent(_ event:NSEvent)->NSEvent? {
@@ -88,7 +110,9 @@ extension AppDelegate {
         let payload=shortcutEventPayload(event)
         if shortcutRecording{send(["type":"shortcutCapture","event":payload]);return nil}
         guard let store=shortcutStore,let binding=payload["binding"] as? String else{return event}
-        if let id=store.commands[binding]{if ready && !inputComposing && !modalBusy{send(["type":"shortcutCommand","commandID":id])};return nil}
+        if let id=store.commands[binding]{
+            if Self.lineEdits.contains(where: { $0.0 == id }) && (!shortcutEditorFocused || inputComposing || modalBusy){return event}
+            if ready && !inputComposing && !modalBusy{send(["type":"shortcutCommand","commandID":id])};return nil}
         if shortcutEditorFocused&&store.originalKeys.contains(binding){return nil};return event
     }
     func shortcutEventPayload(_ event:NSEvent)->[String:Any]{

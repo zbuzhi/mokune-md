@@ -10,13 +10,12 @@
 <div class="app">
   <header class="toolbar">
     <button id="sidebar-toggle" class="icon-button" aria-controls="sidebar" aria-label="切换侧栏" title="切换侧栏 · ⌘⇧B"></button>
-    <div class="navigation-buttons"><button id="navigate-back" class="icon-button" aria-label="返回链接位置" title="返回 · ⌘⌥←" disabled>‹</button><button id="navigate-forward" class="icon-button" aria-label="前进链接位置" title="前进 · ⌘⌥→" disabled>›</button></div><div class="breadcrumb"><span id="folder-label">本地文稿</span><span class="crumb-separator">›</span><strong id="filename">未命名.md</strong></div>
+    <div class="navigation-buttons"><button id="navigate-back" class="icon-button" aria-label="返回链接位置" title="返回 · ⌘⌥←" disabled>‹</button><button id="navigate-forward" class="icon-button" aria-label="前进链接位置" title="前进 · ⌘⌥→" disabled>›</button></div><button id="commands-toggle" class="breadcrumb" aria-label="命令面板" aria-describedby="folder-label filename" title="命令面板 · ⌘⇧P"><span id="folder-label"></span><span class="crumb-separator">›</span><strong id="filename">未命名.md</strong><span class="command-hint" aria-hidden="true">⌘</span></button>
     <div class="spacer"></div>
     <div class="mode-switch" role="group" aria-label="编辑模式"><button id="live-mode" class="selected" title="切换源码 / 即时预览 · ⌘/" aria-pressed="true">即时</button><button id="source-mode" title="切换源码 / 即时预览 · ⌘/" aria-pressed="false">源码</button></div>
-    <button id="reading-toggle" aria-label="只读阅读模式" aria-pressed="false" title="只读阅读模式 · ⌘⇧R">阅读</button>
+    <button id="reading-toggle" class="icon-button" aria-label="只读阅读模式" aria-pressed="false" title="只读阅读模式 · ⌘⇧R"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C9 4 6 4 2.5 5v14c3.5-1 6.5-1 9.5 1 3-2 6-2 9.5-1V5C18 4 15 4 12 6v14"/></svg></button>
     <button id="find-toggle" class="icon-button" aria-label="查找与替换" title="查找与替换 · ⌘F"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></button>
-    <button id="commands-toggle" class="icon-button" aria-label="命令面板" title="命令面板 · ⌘⇧P">⌘</button>
-    <button id="more-actions" class="icon-button" aria-label="更多操作" title="更多操作">⋯</button>
+    <button id="more-actions" class="icon-button" aria-label="更多操作" title="更多操作"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path stroke-width="2.5" d="M8 12h.01M12 12h.01M16 12h.01"/></svg></button>
     <button id="appearance-toggle" class="icon-button" aria-label="外观与主题" aria-controls="appearance" aria-expanded="false" title="外观与主题"></button>
     <button id="focus-toggle" class="icon-button" aria-label="专注模式" title="专注模式 · ⌘⌥⇧F"></button>
   </header>
@@ -29,7 +28,7 @@
         <button id="locate-current-file" class="icon-button" type="button" aria-label="定位当前文稿" title="定位当前文稿" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/></svg></button>
         <button id="close-folder" class="icon-button" aria-label="关闭文件夹" title="关闭文件夹，保留已打开的文稿" hidden>×</button>
       </div>
-      <div class="files-scroll"><ul id="file-tree" role="tree" aria-label="文件目录树" hidden></ul><div id="folder-empty" class="folder-empty"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M7 15h13l4 4h17v21H7zM7 15V9h13l4 5h12v5"/></svg><h3>从文件夹开始</h3><p>文件与子文件夹，按层级展开。</p><button data-open-folder>打开文件夹 <kbd>⌘⇧O</kbd></button><button data-help-guide class="folder-help">操作指南</button></div></div>
+      <div class="files-scroll"><ul id="file-tree" role="tree" aria-label="文件目录树" hidden></ul><div id="folder-empty" class="folder-empty"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M7 15h13l4 4h17v21H7zM7 15V9h13l4 5h12v5"/></svg><button data-open-folder>打开文件夹 <kbd>⌘⇧O</kbd></button><button data-help-guide class="folder-help">操作指南</button></div></div>
       <p id="tree-status" role="status"></p><div class="files-footer"><button id="new-file">＋ 新建文稿 <kbd>⌘N</kbd></button><button id="open-file">打开文稿 <kbd>⌘O</kbd></button></div>
       </section>
     </aside>
@@ -53,7 +52,7 @@
     <div id="status-details" class="statusbar-details" role="group" aria-label="文稿信息">
       <span id="preview-label"></span><button id="input-source" aria-label="选择输入法" title="选择已安装的输入法"></button>
       <button id="word-count" title="文稿与选区统计" aria-label="文稿与选区统计">0 字</button><span id="encoding">UTF-8</span><span id="eol">LF</span>
-      <button id="position" title="跳转行列 · ⌘L" aria-label="跳转行列">1:1</button><span>Markdown</span>
+      <button id="position" title="跳转行列 · ⌘L" aria-label="跳转行列">1:1</button><span class="format-label">Markdown</span>
     </div>
   </footer>
 </div>

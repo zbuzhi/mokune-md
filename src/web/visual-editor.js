@@ -47,7 +47,7 @@ export function createVisualEditor({getView,isComposing,onOpenChange,onReplace,o
    // link updates or document loads. Never apply stale offsets after that flush.
    const field=inlineField||fields.querySelector('[name=cell]');
    if(field.value!==current.model.value.replace(/<br\s*\/?>/gi,'\n'))throw new Error('当前单元格有未提交内容，请先按 Enter 应用，再粘贴表格。');
-   if(plan.changes.length)current.owner.dispatch({changes:plan.changes,annotations:isolateHistory.of('full'),userEvent:'input.table-paste'});
+   if(plan.changes.length)current.owner.dispatch({changes:plan.changes,annotations:isolateHistory.of('full'),userEvent:'input.table.paste'});
    close();current.owner.focus();
    if(plan.addedRows||plan.addedColumns){
     const added=[plan.addedRows&&`${plan.addedRows} 行`,plan.addedColumns&&`${plan.addedColumns} 列`].filter(Boolean).join('、');
@@ -63,7 +63,7 @@ export function createVisualEditor({getView,isComposing,onOpenChange,onReplace,o
     // A no-op Apply must not rewrite existing <br /> spelling or whitespace.
     changes=value===current.model.value.replace(/<br\s*\/?>/gi,'\n')?[]:cellChange(current.model,value);
    }else changes=pictureChanges(current.model,{...Object.fromEntries([...fields.querySelectorAll('input')].map(field=>[field.name,field.value])),reference:current.reference||current.model.reference});
-   if(changes.length)current.owner.dispatch({changes,annotations:isolateHistory.of('full'),userEvent:'input.visual'});
+   if(changes.length)current.owner.dispatch({changes,annotations:isolateHistory.of('full'),userEvent:current.kind==='cell'?'input.table.cell':'input.visual'});
    if(direction&&current.kind==='cell'){
     const next=nextCell(current.model,direction);if(!next){close();return true;}
     current.doc=current.owner.state.doc;current.model=cellModel(current.doc.toString(),current.model.tableFrom,next.row,next.column);anchorNode=current.owner.dom.querySelector(`[data-table-from="${current.model.tableFrom}"] [data-row="${next.row}"][data-column="${next.column}"]`);draw();positionPopover();return true;

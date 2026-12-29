@@ -107,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     var pendingResourceNavigation:(id:String?,path:String?,line:Int)?
     let workspaceSearchQueue:OperationQueue={let queue=OperationQueue();queue.maxConcurrentOperationCount=1;queue.qualityOfService = .userInitiated;return queue}()
     var shortcutStore:NativeShortcutStore?,shortcutEventMonitor:Any?
+    static let lineEdits = [("selectWholeLines","选中整行"),("deleteWholeLines","删除整行"),("insertLineAbove","在上方插入空行"),("insertLineBelow","在下方插入空行"),("joinLines","合并行")]
     var shortcutRecording=false,shortcutEditorFocused=true
     var workspaceSearchTask:(id:String,clientID:String,progress:Progress)?
     var workspaceSearchRevision=0
@@ -175,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         file.addItem(.separator()); item(file, "保存", #selector(saveDocument), "s")
         item(file, "另存为…", #selector(saveAsDocument), "s", [.command, .shift])
         file.addItem(.separator())
-        item(file, "导出文稿…", #selector(showExport), "p")
+        item(file, "打印与导出…", #selector(showExport), "p")
         item(file, "导出 PDF…", #selector(exportPDF), "e", [.command, .shift])
         item(file, "导出 HTML…", #selector(exportHTML), "e", [.command, .option, .shift])
         file.addItem(.separator()); item(file, "关闭标签", #selector(closeWindow), "w")
@@ -188,9 +189,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         item(edit,"复制选区的 Markdown",#selector(copySelectionMarkdown),"")
         item(edit,"重新编号有序列表",#selector(renumberOrderedList),"")
         item(edit,"复制当前行",#selector(copyCurrentLine),"")
+        item(edit,"复制所选行到上方",#selector(duplicateLinesUp),"")
         item(edit,"复制所选行到下方",#selector(duplicateLinesDown),"")
         item(edit,"上移所选行",#selector(moveSelectedLinesUp),"")
         item(edit,"下移所选行",#selector(moveSelectedLinesDown),"")
+        let lineMenu = NSMenu(title: "行操作")
+        let lineEntry = NSMenuItem(title: lineMenu.title, action: nil, keyEquivalent: "")
+        edit.addItem(lineEntry)
+        lineEntry.submenu = lineMenu
+        for (id,title) in Self.lineEdits {
+            let entry = NSMenuItem(title: title, action: #selector(performLineEdit(_:)), keyEquivalent: "")
+            entry.representedObject = id
+            entry.target = self
+            lineMenu.addItem(entry)
+        }
         edit.addItem(.separator()); item(edit,"跳转行列…",#selector(goTo),"l");item(edit, "查找与替换…", #selector(find), "f");item(edit,"全局查找（文件夹）…",#selector(workspaceSearch),"f",[.command,.shift])
         item(edit,"跨文件替换…",#selector(showWorkspaceReplace),"")
         let formatItem = NSMenuItem(); main.addItem(formatItem); let format = NSMenu(title: "格式"); formatItem.submenu = format
@@ -261,14 +273,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     @objc func appearance() { action("appearance") }
     @objc func sidebar() { action("sidebar") }
     @objc func formatDocument(_ sender: NSMenuItem) { if !composing, let name = sender.representedObject as? String { send(["type":"action", "action":"format", "name":name]) } }
+    @objc func performLineEdit(_ sender: NSMenuItem) {
+        guard validateMenuItem(sender), let command = sender.representedObject as? String else { return }
+        send(["type":"shortcutCommand","commandID":command])
+    }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(reopenClosedTab){return ready && !composing && !modalBusy && pendingAction==nil && !closedDocuments.items.isEmpty}
         if menuItem.action == #selector(openFolder) || menuItem.action == #selector(showOutline) { return ready && !composing }
         if menuItem.action == #selector(showExport) || menuItem.action == #selector(exportPDF) || menuItem.action == #selector(exportHTML) { return ready && !composing && !exportBusy }
         if editorPanelOpen && (menuItem.action == #selector(undoAction) || menuItem.action == #selector(redoAction)){return !inputComposing}
+        if menuItem.action == #selector(performLineEdit(_:)) {
+            return ready && shortcutEditorFocused && !inputComposing && !modalBusy &&
+                ((menuItem.representedObject as? String) == "selectWholeLines" || document.position?.reading != true)
+        }
         if menuItem.action == #selector(copySelectionMarkdown){return ready && !composing && !modalBusy && hasMarkdownSelection}
         if menuItem.action == #selector(pasteMatchingStyle){return ready && !inputComposing && !modalBusy}
-        if menuItem.action == #selector(moveSelectedLinesUp) || menuItem.action == #selector(moveSelectedLinesDown) || menuItem.action == #selector(duplicateLinesDown) || menuItem.action == #selector(renumberOrderedList){
+        if menuItem.action == #selector(moveSelectedLinesUp) || menuItem.action == #selector(moveSelectedLinesDown) || menuItem.action == #selector(duplicateLinesUp) || menuItem.action == #selector(duplicateLinesDown) || menuItem.action == #selector(renumberOrderedList){
             return ready && !composing && !modalBusy && document.position?.reading != true
         }
         let editing: [Selector] = [#selector(undoAction), #selector(redoAction), #selector(formatDocument(_:)), #selector(source), #selector(find), #selector(copyCurrentLine)]
@@ -600,6 +620,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         switch command {
         case "ready":
             ready = true
+            send(["type":"pdfPreviewAvailable"])
             publishKeybindings()
             publishWindowActivity()
             restoreWorkspace()
@@ -674,6 +695,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         case "cancelExport": if let id=body["exportID"] as? String{cancelExport(id)}
         case "exportFailure": if let id=body["exportID"] as? String{exportFailed(body["message"] as? String ?? "导出未完成。",id:id)}
         case "exportImages": readExportImages(body)
+        case "preparePDFPreview": preparePDFPreview(body)
+        case "pdfPreviewPage":
+            if let id=body["exportID"] as? String,let page=body["page"] as? Int{showPDFPage(id:id,page:page)}
         case "writeExport": writeExport(body)
         case "save", "saveAs":
             guard let raw = body["raw"] as? String, let revision = body["revision"] as? Int else { return }
